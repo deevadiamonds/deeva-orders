@@ -117,6 +117,11 @@ service cloud.firestore {
       );
     }
 
+    function paymentsOnlyAdded() {
+      let op = resource.data.get('payments', {}); let np = request.resource.data.get('payments', {});
+      return np.diff(op).changedKeys().size() == 0 && np.diff(op).removedKeys().size() == 0;
+    }
+
     function factoryUpdate() {
       let o = resource.data; let n = request.resource.data;
       let k = n.diff(o).affectedKeys();
@@ -156,11 +161,13 @@ service cloud.firestore {
       }
 
       // client name/phone, price, payments, signature, internal notes & receipts — never visible to the factory
+      // payments: anyone may add one; changing or deleting an existing payment — the main Admin only (owner, 1 Dec 2026)
       match /private/{doc} {
         allow read: if isAdmin() || (isStore() && resource.data.storeId == myStore());
         allow create: if isAdmin() || (isStore() && request.resource.data.storeId == myStore());
-        allow update: if isAdmin()
-          || (isStore() && resource.data.storeId == myStore() && request.resource.data.storeId == resource.data.storeId);
+        allow update: if isOwner()
+          || (isAdmin() && paymentsOnlyAdded())
+          || (isStore() && resource.data.storeId == myStore() && request.resource.data.storeId == resource.data.storeId && paymentsOnlyAdded());
         allow delete: if isOwner();
       }
     }
@@ -174,7 +181,8 @@ service cloud.firestore {
       allow delete: if false;
     }
     // a store manager may only add payments (never change or remove one) and mark receipts / reminders sent;
-    // editing (member details, dates, payments), cancelling, redeeming, closing: Admin / Sub Admin only (owner, 24 Nov 2026)
+    // editing member details / dates, redeeming, closing: Admin / Sub Admin (owner, 24 Nov 2026);
+    // editing or deleting a payment: the main Admin only (owner, 1 Dec 2026)
     function shineStoreUpdate() {
       let o = resource.data; let n = request.resource.data;
       let k = n.diff(o).affectedKeys();
@@ -184,6 +192,12 @@ service cloud.firestore {
         && k.hasOnly(['payments', 'sent', 'remind', 'log', 'updatedAt', 'updatedBy'])
         && np.diff(op).changedKeys().size() == 0 && np.diff(op).removedKeys().size() == 0
         && o.status == 'active';
+    }
+    function shineNoPaymentChange() {
+      let o = resource.data; let n = request.resource.data;
+      let op = o.get('payments', {}); let np = n.get('payments', {});
+      return np.diff(op).changedKeys().size() == 0 && np.diff(op).removedKeys().size() == 0
+        && !n.diff(o).affectedKeys().hasAny(['void']);
     }
     match /shinePlans/{pid} {
       allow read: if isAdmin() || (isStore() && resource.data.storeId == myStore());
@@ -195,7 +209,7 @@ service cloud.firestore {
         && request.resource.data.seq is int
         && request.resource.data.inst is int && request.resource.data.inst >= 5000 && request.resource.data.inst % 1000 == 0
         && getAfter(/databases/$(database)/documents/shineCounters/$(request.resource.data.ym)).data.n == request.resource.data.seq;
-      allow update: if isAdmin() || (isStore() && shineStoreUpdate());
+      allow update: if isOwner() || (isAdmin() && shineNoPaymentChange()) || (isStore() && shineStoreUpdate());
       allow delete: if isOwner();
     }
 

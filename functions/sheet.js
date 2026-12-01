@@ -289,7 +289,7 @@ function paymentRows(id, p, appUrl) {
   return Object.entries(p.payments || {}).map(([k, x]) => {
     const v = (p.void || {})[k];
     return { day: x.day || '', at: x.at || 0, proof: !!x.proofUrl, row: [txt(x.rno), day(x.day), txt(p.acct), txt(p.name), txt(p.phone), txt(p.storeName), n(x.amount), txt(x.mode), txt(x.from),
-      txt(x.ref), txt(x.note), txt(nm(x.name)), when(x.at), v ? txt('Cancelled — ' + (v.reason || '') + ' (' + nm(v.name) + ', ' + when(v.at) + ')') : x.old ? 'OK (paid before the app)' : 'OK',
+      txt(x.ref), txt(x.note), txt(nm(x.name)), when(x.at), v ? txt('Deleted — ' + (v.reason || '') + ' (' + nm(v.name) + ', ' + when(v.at) + ')') : x.old ? 'OK (paid before the app)' : 'OK',
       (p.sent || {})[k] ? when(p.sent[k]) : '', image(x.proofUrl), x.proofUrl || '', appUrl + '#/crm/m/' + id] };
   });
 }

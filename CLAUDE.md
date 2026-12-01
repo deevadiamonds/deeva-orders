@@ -34,7 +34,22 @@ mandatory fields, and the same record goes to Darshana/Admin for approval and th
 | Role | Who | Can |
 |---|---|---|
 | `admin` | Mayuresh (first setup, real Gmail) — main admin | everything, all stores, every activity: approve → factory, query, edit any time, CAD OK, stage, dispatch, cancel/reopen, payments, final bill, Dashboard, Team, Stores, Deeva receipt signature |
-| `subadmin` | Darshana — approvals are mainly hers | same as admin (`isAdmin()` = admin or subadmin), but cannot change an `admin` account or login, and cannot create admins |
+| `subadmin` | Darshana — approvals are mainly hers | same as admin (`isAdmin()` = admin or subadmin), but cannot change an `admin` account or login, cannot create admins, and has none of the main Admin's corrections below |
+
+**Main Admin's corrections (owner's rule, 1 Dec 2026 — "whatever cannot be edited or deleted, give it only to the admin"):**
+only `isOwner()` (Mayuresh), never the Sub Admin or store:
+- **Order payments:** Edit (`sheetPayEdit` / `doPayEdit`: amount, date, mode, note → `edited`, `editedBy`, log "Payment
+  changed") and Delete (`sheetPayDel` / `doPayDel`, reason required → `payments.{k}.deleted` + `delAt/delBy/delName/delReason`,
+  log "Payment ₹x (mode, date) deleted: reason"). Deleted payments are left out of totals, receipt, dashboard and Sheet.
+  Rules: private doc update = `isOwner()` or (Sub Admin / that store's manager with `paymentsOnlyAdded()` — no changed or
+  removed payment keys). Shine Plan payments: same rule, see the Shine section.
+- **Notes and photos:** "Delete" on a note in the timeline (`delLogEntry` → `log.{k}.deleted`, hidden in timeline and
+  Activity) and "del" on any photo / video (`delMedia` → `media.{id}.deleted` + log).
+- **Undo a status** (card "⚙️ Admin corrections" on dispatched / received / delivered orders, reason required,
+  `sheetUndoStatus` / `doUndoStatus`, log type `reopened`): Delivered → back to received (or dispatched), Received → back
+  to dispatched, Dispatch → back to the factory at stage `ready` with `dispatch: null` (old slip summary kept in the log;
+  the factory dispatches again). `orderUpdated` sends nothing for dispatched → received/delivered after an undo.
+- **Edit a delivered order** (`canEdit()`: owner any status except cancelled; Sub Admin until delivered).
 | `store` | one manager per store (`users.storeId`), e.g. Nishant = VIP Road Raipur | only HIS store's orders: create, see client + price + payments, edit until approved, reply to queries, CAD OK / change, date/priority change any time, notes & media, payments + receipt photo, final bill, "Store पर मिल गया", Delivered, receipt PDF |
 | `factory` | logins of one factory (`users.factoryId`; several factories = vendors, e.g. KK Diamonds, Vermil) | only approved orders given to ITS factory (`factoryVisible == true && factoryId == myFactory()`), only product details + factory media + voice notes. **Never** client name/phone, price, payments, internal notes, queries. Updates stage, adds photos (CAD), dispatches (time punch) |
 
@@ -77,12 +92,16 @@ the factory never sees it (no tab, rules deny, no listener).
   date, one mode / paid by / reference, `old: true` (left out of "Receipts not sent"). `spEnrolDay(p)` = `enrolDay` or the
   day it was entered.
 - **Payments:** amount (quick chips: this installment / 2 / balance), date, mode (UPI, Cash, Card, Bank transfer, Cheque),
-  paid by / from, reference, note, proof photo (Storage `shine/{pid}/…`, `makePicker(…, {base})`). Receipt no. `ACCT/NN`.
+  paid by / from, reference, note, proof photo (Storage `shine/{pid}/…`, `makePicker(…, {base})`). Receipt no. `ACCT/NN`
+  (= highest existing NN + 1, so a deleted payment never makes two receipts share a number).
   After saving: "Send receipt on WhatsApp". **Store manager (owner's rule, 24 Nov 2026): only enrols, records today's
   payments (date fixed), sends receipts / reminders / enrolment form / statement — no editing at all** (no member details
   edit, no dates, no redeem; rules: store may only add `payments`, `sent`, `remind`, `log` on an active plan). Admin / Sub
-  Admin: edit a payment (`spPayEditOpen`: amount, date, mode, paid by, reference, note — logged), cancel one (`void.{key}`
-  with reason — stays crossed out), edit installment / enrolment date / first installment date, set maturity, redeem.
+  Admin: edit installment / enrolment date / first installment date, set maturity, redeem. **Editing or deleting a payment
+  = main Admin only** (owner's rule, 1 Dec 2026, "payment entered twice"): Edit (`spPayEditOpen`: amount, date, mode, paid
+  by, reference, note — logged) and Delete (`void.{key}` with a reason — the row disappears from the ledger, totals,
+  statement and dues; "N deleted payment(s) not shown — see the history"; Sheet status "Deleted — reason"). Rules
+  (`shineNoPaymentChange()`): Sub Admin may only ADD payments and may not touch `void`.
 - **PDFs** (`spEnrolHtml`, `spReceiptHtml` (amount in words, which installments, totals as at that payment), `spStatementHtml`;
   the owner's stamp + signature `stampBlock()`) → `sharePdf(..., toWhatsApp)`: APK puts the PDF straight into the
   member's chat (one tap — WhatsApp does not allow fully automatic sending without the paid WhatsApp Business API);
@@ -235,7 +254,7 @@ extra); a browser downloads it and opens the chat (WhatsApp does not let website
 | `shinePlans/{pid}` | `acct (SP-YYMM-NNN), ym, seq, storeId, storeName, name, phone, cust{alt, email, dob, anniv, address, city, idType, idNo, nominee, nomRel, nomPhone, note}, inst (int), enrolDay, startDay, status active/redeemed/closed, payments{key: {amount, mode, day, from, ref, note, at, by, name, rno, proofUrl?, proofPath?, old? (paid before the app)}}, void{key: {at, by, name, reason}}, sent{enrol / key: ms}, remind{at, day, due, kind, by, name}, ack{accepted, remote, at, terms, signData}, redeem{day, at, by, name, paid, installments, bonus, value, billNo, item, note}, close{…}, matDay, createdAt, createdBy, createdByName, updatedAt, updatedBy, log{…}` | Admin / Sub Admin all; store manager his store (may only add payments and mark sent / reminded); delete main Admin only |
 | `shineCounters/{YYMM}` | `n` | staff |
 | `config/shine` | message templates + reminder days | Admin / Sub Admin / store read; Admin / Sub Admin write |
-| `orders/{id}/private/info` | `storeId`, `client{name, phone, city}`, `price{est (= amount agreed with client), goldRateBooked yes/no, goldRate, calc{grossWt, goldRate, making (₹/g), d1Rate..d4Rate (₹/ct per diamond line), gemAmt, other, gst + computed gross, dias[{n,type,ct,g,rate,amt}], gems[{n,type,ct,g}], diaCt, gemCt, stoneCt, stoneG, net, gold, diaTotal, mk, gem, oth, value, gstAmt, final}, final (final bill), finalCalc}`, `payments{key: {amount, mode, day, note, receiptUrl?, by, name, at}}`, `internalNote`, `media{…}` (store-only media; receipts have `receipt: true`), `ack{accepted, remote, at, signData (PNG data URL), terms}`, `log{…}` (price/payment/client changes) | admin + that store's manager only |
+| `orders/{id}/private/info` | `storeId`, `client{name, phone, city}`, `price{est (= amount agreed with client), goldRateBooked yes/no, goldRate, calc{grossWt, goldRate, making (₹/g), d1Rate..d4Rate (₹/ct per diamond line), gemAmt, other, gst + computed gross, dias[{n,type,ct,g,rate,amt}], gems[{n,type,ct,g}], diaCt, gemCt, stoneCt, stoneG, net, gold, diaTotal, mk, gem, oth, value, gstAmt, final}, final (final bill), finalCalc}`, `payments{key: {amount, mode, day, note, receiptUrl?, by, name, at, edited?, editedBy?, deleted?, delAt?, delBy?, delName?, delReason?}}` (edit / delete main Admin only), `internalNote`, `media{…}` (store-only media; receipts have `receipt: true`), `ack{accepted, remote, at, signData (PNG data URL), terms}`, `log{…}` (price/payment/client changes) | admin + that store's manager only |
 
 Maps (not arrays) for media/payments/log so concurrent writers never overwrite each other; the adapter flattens nested
 objects into dot paths on `update`. Media are soft-deleted (`deleted: true`).

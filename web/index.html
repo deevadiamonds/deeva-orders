@@ -1251,8 +1251,9 @@ function specBlock(o){
 function galleryHtml(items, internal, o){
   if (!items.length) return '';
   return `<div class="gal">` + items.map(m => {
+    const del = isOwner() ? `<button class="btn ghost sm" data-act="media-del" data-id="${esc(m.id)}" data-priv="${internal ? 1 : 0}" style="color:var(--bad);margin-top:4px">🗑️ Delete</button>` : '';
     const voice = m.voiceUrl ? `<audio id="gv-${esc(m.id)}" src="${esc(m.voiceUrl)}" controls preload="none" style="display:block;width:100%;margin:6px 0 0"></audio>` : '';
-    const cap = `<div class="cap">${internal ? '<span class="lock">🔒 Store / Admin only</span><br>' : ''}${m.voiceUrl ? '<span class="small" style="font-weight:600">🎙️ Voice note on this reference:</span>' + voice : ''}${esc(m.desc || '')}<small>${esc(mediaWho(m, o))} · ${esc(fmtWhen(m.at))}${m.stage ? ' · ' + esc(STAGE_SHORT[m.stage] || m.stage) : ''}</small></div>`;
+    const cap = `<div class="cap">${internal ? '<span class="lock">🔒 Store / Admin only</span><br>' : ''}${m.voiceUrl ? '<span class="small" style="font-weight:600">🎙️ Voice note on this reference:</span>' + voice : ''}${esc(m.desc || '')}<small>${esc(mediaWho(m, o))} · ${esc(fmtWhen(m.at))}${m.stage ? ' · ' + esc(STAGE_SHORT[m.stage] || m.stage) : ''}</small>${del}</div>`;
     if (m.kind === 'image') return `<div class="gi ${m.voiceUrl ? 'wide' : ''}"><img src="${esc(m.url)}" alt="" loading="lazy" data-act="zoom" data-src="${esc(m.url)}" data-cap="${esc(m.desc || '')}" ${m.voiceUrl ? 'style="aspect-ratio:4/3"' : ''}>${cap}</div>`;
     if (m.kind === 'video') return `<div class="gi wide"><video id="v-${esc(m.id)}" src="${esc(m.url)}" controls playsinline preload="metadata"></video>${cap}</div>`;
     return `<div class="gi wide" style="padding:0 9px"><audio id="a-${esc(m.id)}" src="${esc(m.url)}" controls preload="none"></audio>${cap.replace('class="cap"', 'class="cap" style="padding:6px 0 8px"')}</div>`;
@@ -1268,14 +1269,14 @@ function stepsHtml(o){
 }
 const LOGICON = {schedule:'📅', created:'📝', edited:'✏️', query:'❓', reply:'💬', approved:'✅', stage:'🔧', note:'🗒️', cad_ok:'👍', cad_change:'↩️', factory_seen:'👀', dispatched:'🚚', received:'🏬', delivered:'🎁', cancelled:'✖️', reopened:'↺', payment:'💰', price:'₹', media:'📎'};
 function timelineHtml(o, p){
-  let items = Object.values(o.log || {}).concat(Object.values((p && p.log) || {}).map(x => Object.assign({priv: true}, x)));
+  let items = Object.entries(o.log || {}).map(([k, x]) => Object.assign({k}, x)).concat(Object.entries((p && p.log) || {}).map(([k, x]) => Object.assign({k, priv: true}, x))).filter(x => !x.deleted);
   if (isFactory()) items = items.filter(x => !['query','reply','created','price','payment'].includes(x.type) && (!o.approvedAt || x.at >= o.approvedAt) && !(x.fid && x.fid !== myFactory()));
   if (!isAdmin()) items = items.filter(x => x.type !== 'factory_change');
   items.sort((a, b) => (b.at || 0) - (a.at || 0));
   if (!items.length) return '<p class="muted small">Nothing yet.</p>';
-  return `<ul class="tl">` + items.map(x => `<li><span class="ic">${LOGICON[x.type] || '•'}</span><div class="tx">${x.priv ? '<span class="lock">🔒</span> ' : ''}${esc(x.text)}<small>${esc(whoLabel(x.name, x.role, o, x.fid))} · ${esc(fmtWhen(x.at))}</small></div></li>`).join('') + `</ul>`;
+  return `<ul class="tl">` + items.map(x => `<li><span class="ic">${LOGICON[x.type] || '•'}</span><div class="tx">${x.priv ? '<span class="lock">🔒</span> ' : ''}${esc(x.text)}<small>${esc(whoLabel(x.name, x.role, o, x.fid))} · ${esc(fmtWhen(x.at))}${isOwner() && x.type === 'note' ? ` · <a href="#" data-act="log-del" data-k="${esc(x.k)}" data-priv="${x.priv ? 1 : 0}" style="color:var(--bad)">Delete</a>` : ''}</small></div></li>`).join('') + `</ul>`;
 }
-function canEdit(o){ return (isAdmin() && !['delivered','cancelled'].includes(o.status)) || (isStore() && ['review','query'].includes(o.status)); }
+function canEdit(o){ return (isOwner() && o.status !== 'cancelled') || (isAdmin() && !['delivered','cancelled'].includes(o.status)) || (isStore() && ['review','query'].includes(o.status)); }
 function renderOrder(id){
   const o = getOrder(id);
   const view = $('#view');
@@ -1342,6 +1343,11 @@ function renderOrder(id){
   /* timeline */
   h += `<div class="card"><h3>🕑 Full history</h3>${timelineHtml(o, staff() ? p : null)}</div>`;
   if (isAdmin() && ACTIVE.includes(o.status)) h += `<div class="center"><button class="btn ghost sm danger" data-act="cancel-open">Cancel order</button></div>`;
+  /* main Admin only (owner's rule, 1 Dec 2026): put right whatever cannot be changed otherwise */
+  if (isOwner() && ['dispatched', 'received', 'delivered'].includes(o.status)) h += `<div class="card"><h3>⚙️ Admin corrections</h3><p class="small muted" style="margin-top:-4px">Only you (main Admin) see these. Every change is written in the history.</p><div class="btns">
+    ${o.status === 'delivered' ? '<a class="btn sm" href="#/edit/' + esc(id) + '">✏️ Edit details</a><button class="btn sm" data-act="undo-status" data-v="delivered">↩️ Undo “Delivered”</button>' : ''}
+    ${o.status === 'received' ? '<button class="btn sm" data-act="undo-status" data-v="received">↩️ Undo “Received at store”</button>' : ''}
+    ${o.status === 'dispatched' ? '<button class="btn sm" data-act="undo-status" data-v="dispatched">↩️ Undo dispatch (dispatch again)</button>' : ''}</div></div>`;
   if (isOwner()) h += `<div class="center"><button class="btn ghost sm danger" data-act="del-open" style="margin-top:4px">🗑️ Delete this order permanently</button></div>`;
   patch(view, h);
   renderOrderBar(id, o, p);
@@ -1400,7 +1406,7 @@ function priceBlock(o, p){
   if (pr.final) h += kvRow('Final bill', money(pr.final), 'price.final');
   h += kvRow('Gold rate booked', pr.goldRateBooked === 'yes' ? 'Yes @ ' + money(pr.goldRate || (pr.calc && pr.calc.goldRate) || 0) + '/g' : (pr.goldRateBooked === 'no' ? 'No — rate on the date of delivery' : ''), 'price.goldRateBooked');
   h += `</div>`;
-  h += `<div style="margin-top:10px">` + (pays.length ? pays.map(x => `<div class="pay"><span>${esc(fmtDay(x.day))} · ${esc(x.mode || '')}${x.note ? ' · ' + esc(x.note) : ''}${x.receiptUrl ? ` · <a href="#" data-act="zoom" data-src="${esc(x.receiptUrl)}" data-cap="Receipt">🧾 receipt</a>` : ''}<br><small class="muted">${esc(x.name || '')}</small></span><span class="money">${money(x.amount)}</span></div>`).join('') : '<p class="muted small">No payments yet.</p>') + `</div>`;
+  h += `<div style="margin-top:10px">` + (pays.length ? pays.map(x => `<div class="pay"><span>${esc(fmtDay(x.day))} · ${esc(x.mode || '')}${x.note ? ' · ' + esc(x.note) : ''}${x.receiptUrl ? ` · <a href="#" data-act="zoom" data-src="${esc(x.receiptUrl)}" data-cap="Receipt">🧾 receipt</a>` : ''}<br><small class="muted">${esc(x.name || '')}${x.edited ? ' · edited' : ''}</small>${isOwner() ? `<span class="row" style="gap:4px;margin:4px 0 0"><button class="btn ghost sm" data-act="opay-edit" data-k="${esc(x.k)}">Edit</button><button class="btn ghost sm" data-act="opay-del" data-k="${esc(x.k)}">Delete</button></span>` : ''}</span><span class="money">${money(x.amount)}</span></div>`).join('') : '<p class="muted small">No payments yet.</p>') + `</div>`;
   h += `<div class="tot"><span>Total received</span><span class="money">${money(paid)}</span></div>`;
   if (total) h += `<div class="tot big"><span>Balance due</span><span class="money" style="color:${total - paid > 0 ? 'var(--bad)' : 'var(--ok)'}">${money(Math.max(0, total - paid))}</span></div>`;
   if (pr.goldRateBooked === 'yes' && num(pr.est) && paid < num(pr.est) * 0.5) h += `<p class="small" style="color:var(--warn);margin:4px 0 0">⚠️ The gold rate is booked, but less than 50% has been paid.</p>`;
@@ -1870,6 +1876,42 @@ function sheetPay(id){
   S.sheet.picker = makePicker('py-media', id, {kinds: ['image'], internalOnly: true, imageLabel: 'Receipt photo', descPh: 'Receipt'});
   S.sheet.picker.render();
 }
+/* main Admin only (owner's rule, 1 Dec 2026): correct or delete a payment entered twice / wrongly. A deleted payment is
+   hidden everywhere (totals, receipt, dashboard, Google Sheet) but kept in the database, and the history says who and why. */
+function sheetPayEdit(id, k){
+  const p = getPriv(id), x = p && (p.payments || {})[k]; if (!x) return;
+  openSheet('Edit payment', `<div class="two"><div class="fld"><label for="pe-amt">Amount ₹</label><input class="in" id="pe-amt" inputmode="decimal" value="${esc(x.amount)}"></div>
+    <div class="fld"><label for="pe-day">Date</label><input class="in" type="date" id="pe-day" value="${esc(x.day || '')}"></div></div>
+    <div class="lbl">Mode</div><div class="chips" id="pe-mode" style="margin-bottom:12px">${PAYMODES.map(m => `<button class="chip ${m === x.mode ? 'on' : ''}" data-act="pick1" data-g="py-mode" data-v="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+    <div class="fld"><label for="pe-note">Note</label><input class="in" id="pe-note" value="${esc(x.note || '')}"></div>
+    <button class="btn primary big" data-act="opay-edit-do">Save</button>`, {id, k, mode: x.mode});
+}
+async function doPayEdit(){
+  const {id, k} = S.sheet, p = getPriv(id), x = p.payments[k];
+  const nx = {amount: num($('#pe-amt').value), day: $('#pe-day').value, mode: S.sheet.mode, note: $('#pe-note').value.trim()};
+  if (!(nx.amount > 0) || !nx.day) return toast('Please enter the amount and the date.', 'bad');
+  const LBL = {amount: 'Amount', day: 'Date', mode: 'Mode', note: 'Note'};
+  const show = (f, v) => f === 'amount' ? money(v) : f === 'day' ? fmtDayEn(v) : (v || '—');
+  const ch = Object.keys(LBL).filter(f => String(x[f] == null ? '' : x[f]) !== String(nx[f])).map(f => LBL[f] + ': ' + show(f, x[f]) + ' → ' + show(f, nx[f]));
+  if (!ch.length) return closeSheet();
+  nx.edited = Date.now(); nx.editedBy = myName();
+  const ok = await write('orders/' + id + '/private/info', {payments: {[k]: nx}, log: {[logKey()]: logEntry('edited', 'Payment changed\n' + ch.join('\n'))}});
+  if (ok) { closeSheet(); toast('Payment saved.'); }
+}
+function sheetPayDel(id, k){
+  const p = getPriv(id), x = p && (p.payments || {})[k]; if (!x) return;
+  openSheet('Delete this payment?', `<p><b>${money(x.amount)}</b> · ${esc(x.mode || '')} · ${esc(fmtDayEn(x.day))}${x.note ? ' · ' + esc(x.note) : ''}<br><small class="muted">entered by ${esc(x.name || '')}</small></p>
+    <p class="small muted">It will no longer count in the total, the balance or the receipt. The history keeps a line saying who deleted it and why.</p>
+    <div class="fld"><label for="pd-reason">Reason <span class="req">*</span></label><input class="in" id="pd-reason" placeholder="e.g. Entered twice"></div>
+    <button class="btn danger big" data-act="opay-del-do">Delete payment</button>`, {id, k});
+}
+async function doPayDel(){
+  const {id, k} = S.sheet, r = $('#pd-reason').value.trim(), x = getPriv(id).payments[k];
+  if (!r) return toast('Please write the reason.', 'bad');
+  const ok = await write('orders/' + id + '/private/info', {payments: {[k]: {deleted: true, delAt: Date.now(), delBy: S.authUser.uid, delName: myName(), delReason: r}},
+    log: {[logKey()]: logEntry('cancelled', 'Payment ' + money(x.amount) + ' (' + (x.mode || '') + ', ' + fmtDayEn(x.day) + ') deleted: ' + r)}});
+  if (ok) { closeSheet(); toast('Payment deleted.'); }
+}
 async function doPay(){
   const id = S.sheet.id, amt = num($('#py-amt').value), pk = S.sheet.picker;
   if (!(amt > 0)) return toast('Please enter the amount.', 'bad');
@@ -1954,6 +1996,39 @@ async function doCancel(){
   if (!t) return toast('Please enter a reason.', 'bad');
   const ok = await write('orders/' + id, stamp({status: 'cancelled', cancel: {at: Date.now(), by: myName(), reason: t}, log: {[logKey()]: logEntry('cancelled', 'Cancel: ' + t)}}));
   if (ok) { closeSheet(); toast('Order cancelled.'); }
+}
+function sheetUndoStatus(id, what){
+  const o = getOrder(id);
+  const T = {delivered: ['Undo “Delivered”?', 'The order goes back to ' + (o.received ? '“Received at store”' : '“Dispatched”') + '.'],
+    received: ['Undo “Received at store”?', 'The order goes back to “Dispatched”.'],
+    dispatched: ['Undo the dispatch?', 'The order goes back to the factory as “Ready”, so the factory (or you) can dispatch it again with the right slip and bill. The old slip stays in the history.']}[what];
+  openSheet(T[0], `<p>${esc(T[1])}</p><div class="fld"><label for="un-reason">Reason <span class="req">*</span></label><input class="in" id="un-reason" placeholder="e.g. Marked by mistake"></div>
+    <button class="btn danger big" data-act="undo-status-do">${esc(T[0].replace('?', ''))}</button>`, {id, what});
+}
+async function doUndoStatus(){
+  const {id, what} = S.sheet, o = getOrder(id), r = $('#un-reason').value.trim();
+  if (!r) return toast('Please write the reason.', 'bad');
+  let upd;
+  if (what === 'delivered') upd = {status: o.received ? 'received' : 'dispatched', delivered: null};
+  else if (what === 'received') upd = {status: 'dispatched', received: null};
+  else {
+    upd = {status: 'factory', stage: 'ready', dispatch: null};
+  }
+  const a = (o.dispatch && o.dispatch.actual) || {};
+  const old = what === 'dispatched' ? 'Old slip: gross ' + fmtG(a.grossWt) + ', net ' + fmtG(a.netWt) + (o.dispatch && o.dispatch.at ? ', dispatched ' + fmtWhen(o.dispatch.at) : '') : '';
+  upd.log = {[logKey()]: logEntry('reopened', ({delivered: 'Delivered undone', received: 'Received at store undone', dispatched: 'Dispatch undone — to be dispatched again'})[what] + ': ' + r + (old ? '\n' + old : ''))};
+  const ok = await write('orders/' + id, stamp(upd));
+  if (ok) { closeSheet(); toast('Done.'); }
+}
+async function delLogEntry(id, k, priv){
+  const ok = await write('orders/' + id + (priv ? '/private/info' : ''), {log: {[k]: {deleted: true, delAt: Date.now(), delName: myName()}}});
+  if (ok) toast('Note deleted.');
+}
+async function delMedia(id, mid, priv){
+  const doc = priv ? getPriv(id) : getOrder(id), m = doc && (doc.media || {})[mid]; if (!m) return;
+  const ok = await write('orders/' + id + (priv ? '/private/info' : ''), {media: {[mid]: {deleted: true, delAt: Date.now(), delName: myName()}},
+    log: {[logKey()]: logEntry('edited', (m.kind === 'video' ? 'Video' : m.kind === 'audio' ? 'Voice note' : 'Photo') + ' deleted' + (m.desc ? ': ' + m.desc : ''))}});
+  if (ok) toast('Deleted.');
 }
 async function doReopen(){
   const id = S.route.id, o = getOrder(id);
@@ -3317,8 +3392,8 @@ function renderActivity(){
     const {o, p} = rows[id];
     if (S.actStore !== 'all' && o.storeId !== S.actStore) continue;
     const client = (p && p.client && p.client.name) || '';
-    Object.values(o.log || {}).forEach(x => ev.push(Object.assign({id, no: o.no, storeId: o.storeId, client}, x)));
-    Object.values((p && p.log) || {}).forEach(x => ev.push(Object.assign({id, no: o.no, storeId: o.storeId, client, priv: true}, x)));
+    Object.values(o.log || {}).forEach(x => { if (!x.deleted) ev.push(Object.assign({id, no: o.no, storeId: o.storeId, client}, x)); });
+    Object.values((p && p.log) || {}).forEach(x => { if (!x.deleted) ev.push(Object.assign({id, no: o.no, storeId: o.storeId, client, priv: true}, x)); });
   }
   if (S.actWho === 'money') ev = ev.filter(x => x.type === 'payment' || x.type === 'price');
   else if (S.actWho === 'admin') ev = ev.filter(x => ADMIN_ROLES.includes(x.role));
@@ -3691,17 +3766,20 @@ function renderShineMember(pid){
   /* ledger */
   const pays = Object.entries(p.payments || {}).map(([k, x]) => Object.assign({k}, x)).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.at || 0) - (b.at || 0)));
   let run = 0;
-  h += `<div class="card" id="sp-ledger"><h3>📒 Ledger <span class="tag small muted">${pays.filter(x => !(p.void || {})[x.k]).length} ${plural(pays.length, 'payment')}</span></h3>`;
-  if (!pays.length) h += '<p class="muted small" style="margin:0 0 8px">No payments yet.</p>';
-  h += pays.map(x => {
+  const nDel = pays.filter(x => (p.void || {})[x.k]).length;
+  const live = pays.filter(x => !(p.void || {})[x.k]);
+  h += `<div class="card" id="sp-ledger"><h3>📒 Ledger <span class="tag small muted">${live.length} ${plural(live.length, 'payment')}</span></h3>`;
+  if (!live.length) h += '<p class="muted small" style="margin:0 0 8px">No payments yet.</p>';
+  h += live.map(x => {
     const vd = (p.void || {})[x.k];
     if (!vd) run += num(x.amount);
     const sent = (p.sent || {})[x.k];
     return `<div class="lrow ${vd ? 'void' : ''}"><div class="grow"><b class="money">${money(x.amount)}</b> · ${esc(x.mode || '')}${x.from ? ' · ' + esc(x.from) : ''}
       <small>${esc(fmtDayEn(x.day))} · ${esc(x.rno || '')}${x.ref ? ' · Ref ' + esc(x.ref) : ''} · by ${esc(x.name || '')}</small>${x.note ? `<small>${esc(x.note)}</small>` : ''}${vd ? `<small style="color:var(--bad)">Cancelled by ${esc(vd.name || '')}: ${esc(vd.reason || '')}</small>` : ''}
       ${x.proofUrl ? `<img class="lproof" src="${esc(x.proofUrl)}" alt="Payment proof" data-act="zoom" data-src="${esc(x.proofUrl)}" data-cap="${esc('Payment proof · ' + (x.rno || ''))}">` : ''}</div>
-      <div class="lr">${vd ? '' : `<span class="small muted">Total ${money(run)}</span><button class="btn sm ${sent ? '' : 'wa'}" data-act="sp-pdf" data-kind="receipt" data-k="${esc(x.k)}" data-wa="1">${sent ? '✓ Sent · again' : '🧾 Send receipt'}</button><button class="btn ghost sm" data-act="sp-pdf" data-kind="receipt" data-k="${esc(x.k)}" data-wa="0">PDF</button>${isAdmin() ? `<span class="row" style="gap:4px;margin:0"><button class="btn ghost sm" data-act="sp-pedit-open" data-k="${esc(x.k)}">Edit</button><button class="btn ghost sm" data-act="sp-void-open" data-k="${esc(x.k)}">Cancel</button></span>` : ''}`}</div></div>`;
+      <div class="lr">${vd ? '' : `<span class="small muted">Total ${money(run)}</span><button class="btn sm ${sent ? '' : 'wa'}" data-act="sp-pdf" data-kind="receipt" data-k="${esc(x.k)}" data-wa="1">${sent ? '✓ Sent · again' : '🧾 Send receipt'}</button><button class="btn ghost sm" data-act="sp-pdf" data-kind="receipt" data-k="${esc(x.k)}" data-wa="0">PDF</button>${isOwner() ? `<span class="row" style="gap:4px;margin:0"><button class="btn ghost sm" data-act="sp-pedit-open" data-k="${esc(x.k)}">Edit</button><button class="btn ghost sm" data-act="sp-void-open" data-k="${esc(x.k)}">Delete</button></span>` : ''}`}</div></div>`;
   }).join('');
+  if (nDel) h += `<p class="small muted" style="margin:8px 0 0">${nDel} deleted ${plural(nDel, 'payment')} not shown — see the history.</p>`;
   if (p.status === 'active' && !c.full) h += `<button class="btn primary big" data-act="sp-pay-open" style="margin-top:8px">＋ Add payment</button>`;
   h += `</div>`;
   /* documents */
@@ -3958,7 +4036,7 @@ async function spPayDo(){
   if (amt > bal + 0.5) return toast('That is more than the plan balance (' + money(bal) + ').', 'bad');
   if (day > spDay()) return toast('The date cannot be in the future.', 'bad');
   if (pk.busy()) return toast('Please wait for the upload to finish…');
-  const k = 'p' + rid(), n = Object.keys(p.payments || {}).length + 1;
+  const k = 'p' + rid(), n = Object.values(p.payments || {}).reduce((m, y) => Math.max(m, +((/\/(\d+)$/.exec(y.rno || '') || [])[1] || 0)), 0) + 1;
   const pay = {amount: amt, mode: S.sheet.mode, day, from: $('#sp-from').value.trim(), ref: $('#sp-ref').value.trim(), note: $('#sp-note').value.trim(),
     at: Date.now(), by: S.authUser.uid, name: myName(), rno: p.acct + '/' + pad(n)};
   const proof = pk.done()[0]; if (proof) { pay.proofUrl = proof.url; pay.proofPath = proof.path; }
@@ -3971,16 +4049,16 @@ async function spPayDo(){
 }
 function spVoidOpen(pid, k){
   const p = S.shine[pid], x = p && (p.payments || {})[k]; if (!x) return;
-  openSheet('Cancel this payment?', `<p>${money(x.amount)} · ${esc(x.mode)} · ${esc(fmtDayEn(x.day))} · ${esc(x.rno || '')}</p><p class="small muted">Use this only for a wrong entry. The payment stays in the ledger, crossed out, with your reason.</p>
+  openSheet('Delete this payment?', `<p><b>${money(x.amount)}</b> · ${esc(x.mode)} · ${esc(fmtDayEn(x.day))} · ${esc(x.rno || '')}<br><small class="muted">entered by ${esc(x.name || '')}</small></p><p class="small muted">For a payment entered twice or wrongly. It leaves the ledger, the totals and the statement; the history keeps a line saying who deleted it and why.</p>
     <div class="fld"><label for="sp-vreason">Reason <span class="req">*</span></label><input class="in" id="sp-vreason" placeholder="e.g. Entered twice"></div>
-    <button class="btn danger big" data-act="sp-void-do">Cancel payment</button>`, {pid, k});
+    <button class="btn danger big" data-act="sp-void-do">Delete payment</button>`, {pid, k});
 }
 async function spVoidDo(){
   const {pid, k} = S.sheet, r = $('#sp-vreason').value.trim(), p = S.shine[pid];
   if (!r) return toast('Please write the reason.', 'bad');
   const x = p.payments[k];
-  const ok = await write('shinePlans/' + pid, stamp({void: {[k]: {at: Date.now(), by: S.authUser.uid, name: myName(), reason: r}}, log: {[logKey()]: logEntry('cancelled', 'Payment ' + money(x.amount) + ' (' + (x.rno || '') + ') cancelled: ' + r)}}));
-  if (ok) { closeSheet(); toast('Payment cancelled.'); }
+  const ok = await write('shinePlans/' + pid, stamp({void: {[k]: {at: Date.now(), by: S.authUser.uid, name: myName(), reason: r}}, log: {[logKey()]: logEntry('cancelled', 'Payment ' + money(x.amount) + ' (' + (x.rno || '') + ', ' + fmtDayEn(x.day) + ', entered by ' + String(x.name || '').split(' · ')[0] + ') deleted: ' + r)}}));
+  if (ok) { closeSheet(); toast('Payment deleted.'); }
 }
 
 /* ---------- member details, redemption, admin ---------- */
@@ -4212,7 +4290,7 @@ function spReceiptHtml(p, k){
 }
 function spStatementHtml(p){
   const c = shineCalc(p, spDay());
-  const pays = Object.entries(p.payments || {}).map(([k, x]) => Object.assign({k}, x)).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.at || 0) - (b.at || 0)));
+  const pays = Object.entries(p.payments || {}).map(([k, x]) => Object.assign({k}, x)).filter(x => !(p.void || {})[x.k]).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.at || 0) - (b.at || 0)));
   let run = 0;
   const rows = pays.map(x => { const vd = (p.void || {})[x.k]; if (!vd) run += num(x.amount);
     return `<tr style="${vd ? 'text-decoration:line-through;color:#999' : ''}"><td style="padding:4px 4px 4px 0;border-bottom:1px solid ${SP_LINE}">${esc(fmtDayEn(x.day))}</td><td style="padding:4px;border-bottom:1px solid ${SP_LINE}">${esc(x.rno || '')}</td><td style="padding:4px;border-bottom:1px solid ${SP_LINE}">${esc(x.mode || '')}${x.ref ? ' · ' + esc(x.ref) : ''}</td><td style="padding:4px;border-bottom:1px solid ${SP_LINE};text-align:right">${money(x.amount)}</td><td style="padding:4px 0 4px 4px;border-bottom:1px solid ${SP_LINE};text-align:right;font-weight:600">${vd ? 'cancelled' : money(run)}</td></tr>`; }).join('');
@@ -4459,6 +4537,14 @@ document.addEventListener('click', e => {
     case 'cancel-open': sheetCancel(oid); break;
     case 'cancel-do': doCancel(); break;
     case 'reopen': doReopen(); break;
+    case 'opay-edit': sheetPayEdit(oid, t.dataset.k); break;
+    case 'opay-edit-do': doPayEdit(); break;
+    case 'opay-del': sheetPayDel(oid, t.dataset.k); break;
+    case 'opay-del-do': doPayDel(); break;
+    case 'undo-status': sheetUndoStatus(oid, t.dataset.v); break;
+    case 'undo-status-do': doUndoStatus(); break;
+    case 'log-del': e.preventDefault(); askConfirm('Delete this note?', 'It will be removed from the history for everyone.', 'Delete note', () => delLogEntry(oid, t.dataset.k, t.dataset.priv === '1'), true); break;
+    case 'media-del': e.preventDefault(); askConfirm('Delete this item?', 'It will be removed from the order for everyone.', 'Delete', () => delMedia(oid, t.dataset.id, t.dataset.priv === '1'), true); break;
     case 'seen': doSeen(); break;
     case 'u-add': addUser(); break;
     case 'u-menu': userMenu(t.dataset.uid); break;

@@ -533,6 +533,31 @@ async def main():
         await pg.click('#view .ocard')
         await pg.wait_for_function("document.body.innerText.includes('Full history') && document.body.innerText.includes('Delivered to client')")
         print('ok  delivered order stays under Past Orders with its full history')
+        # main Admin only: a payment entered twice is deleted, another corrected; a note / photo removed; "Delivered" undone
+        doid = await pg.evaluate("location.hash.split('/')[2]")
+        await pg.click('#price-card [data-act="pay-open"]')
+        await pg.fill('#py-amt', '25000'); await pg.click('#py-mode [data-v="Cash"]'); await pg.click('[data-act="pay-do"]')
+        await pg.wait_for_function("document.querySelector('#price-card').innerText.includes('₹76,000')")
+        await pg.click('#price-card .pay:nth-last-child(1) [data-act="opay-del"]')
+        await pg.fill('#pd-reason', 'Entered twice'); await pg.click('[data-act="opay-del-do"]')
+        await pg.wait_for_function("document.querySelector('#price-card').innerText.includes('Total received\\n₹51,000')")
+        dels = await pg.evaluate("(id) => Object.values(__fake.store['orders/' + id + '/private/info'].payments).filter(x => x.deleted).map(x => x.delReason)", doid)
+        assert dels == ['Entered twice'], dels
+        await pg.click('#price-card .pay [data-act="opay-edit"]')
+        await pg.fill('#pe-amt', '26500'); await pg.click('[data-act="opay-edit-do"]')
+        await pg.wait_for_function("document.querySelector('#price-card').innerText.includes('Total received\\n₹51,500')")
+        h = await text(); assert 'Payment changed' in h and 'deleted: Entered twice' in h, h
+        nmed = await pg.eval_on_selector_all('[data-act="media-del"]', 'l => l.length')
+        assert nmed >= 1, 'main Admin can delete photos'
+        await pg.click('[data-act="media-del"]'); await pg.click('[data-act="confirm-ok"]')
+        await pg.wait_for_function("(n) => document.querySelectorAll('[data-act=\"media-del\"]').length === n - 1", arg=nmed)
+        await pg.click('[data-act="undo-status"][data-v="delivered"]')
+        await pg.fill('#un-reason', 'Marked by mistake'); await pg.click('[data-act="undo-status-do"]')
+        await pg.wait_for_function("(id) => __fake.store['orders/' + id].status === 'received'", arg=doid)
+        await pg.wait_for_function("document.querySelector('#view').innerText.includes('Delivered undone: Marked by mistake')")
+        await pg.click('[data-act="deliv-open"]'); await pg.click('[data-act="deliv-do"]')
+        await pg.wait_for_function("(id) => __fake.store['orders/' + id].status === 'delivered'", arg=doid)
+        print('ok  main Admin: delete a payment entered twice (hidden from totals, reason in history), edit a payment, delete a photo, undo “Delivered”')
         await logout()
         # store manager and sub admin cannot delete; the main Admin can, after typing the order number
         await login('darshana', 'darshana1')
@@ -540,6 +565,7 @@ async def main():
         await pg.wait_for_selector('#view .ocard'); await pg.click('#view .ocard')
         await pg.wait_for_function("document.body.innerText.includes('Full history')")
         assert await pg.eval_on_selector_all('[data-act="del-open"]', 'l => l.length') == 0, 'sub admin must not delete'
+        assert await pg.eval_on_selector_all('[data-act="opay-edit"], [data-act="opay-del"], [data-act="media-del"], [data-act="log-del"], [data-act="undo-status"]', 'l => l.length') == 0, 'edit / delete is for the main Admin only'
         await logout()
         await login('owner@gmail.com', 'owner123')
         await pg.evaluate("location.hash='#/past'")
@@ -719,7 +745,8 @@ async def main():
         await pg.wait_for_selector('#sp-ledger [data-act="sp-void-open"]')
         await pg.click('#sp-ledger .lrow:nth-child(3) [data-act="sp-void-open"]')
         await pg.fill('#sp-vreason', 'Entered twice'); await pg.click('[data-act="sp-void-do"]')
-        await pg.wait_for_function("document.querySelector('#sp-ledger').innerText.includes('Cancelled by') && document.querySelector('.dhead').innerText.includes('₹10,000')")
+        await pg.wait_for_function("document.querySelector('#sp-ledger').innerText.includes('1 deleted payment not shown') && document.querySelector('.dhead').innerText.includes('₹10,000')")
+        assert 'Husband — Rakesh' not in await pg.inner_text('#sp-ledger'), 'a deleted payment leaves the ledger'
         await pg.evaluate("location.hash='#/crm/m/spFull'")
         await pg.wait_for_function("document.body.innerText.includes('Plan matured')")
         await pg.click('#stickbar [data-act="sp-redeem-open"]')
@@ -781,9 +808,10 @@ async def main():
         await login('darshana', 'darshana1')
         await pg.evaluate("(id) => location.hash = '#/crm/m/' + id", pid)
         await pg.wait_for_selector('#sp-ledger')
-        assert await pg.eval_on_selector_all('[data-act="sp-del-open"]', 'l => l.length') == 0 and await pg.eval_on_selector_all('[data-act="sp-void-open"]', 'l => l.length') >= 1
+        assert await pg.eval_on_selector_all('[data-act="sp-del-open"], [data-act="sp-void-open"], [data-act="sp-pedit-open"]', 'l => l.length') == 0, 'payments: edit / delete only by the main Admin'
+        assert await pg.eval_on_selector_all('[data-act="sp-plan-open"]', 'l => l.length') == 1, 'Sub Admin keeps plan edits'
         await logout()
-        print('ok  Admin: all stores + store filter, cancel a wrong payment, redeem a matured plan (paid + 1½ installments), edit message templates, permanent delete (main Admin only)')
+        print('ok  Admin: all stores + store filter, delete a payment entered twice, redeem a matured plan (paid + 1½ installments), edit message templates, permanent delete (main Admin only)')
 
         await pg.fill('#l-id', 'nishant'); await pg.fill('#l-pw', 'nope'); await pg.click('#l-submit')
         await pg.wait_for_selector('#l-err:not([hidden])')

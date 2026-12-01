@@ -141,6 +141,7 @@ exports.orderUpdated = onDocumentUpdated('orders/{orderId}', async (event) => {
     if (a.status === 'query') return notify({ storeId: store }, by, '❓ Query · ' + no, short((a.query && a.query.text) || '', 200), id);
     if (b.status === 'query' && a.status === 'review') return notify({ roles: ['admin', 'subadmin'] }, by, '💬 Query answered · ' + no, short((a.query && a.query.reply) || '', 200), id);
     if (a.status === 'factory' && !b.factoryVisible) return notify({ roles: ['factory'], storeId: store, factoryId: a.factoryId }, by, '✅ Approved · ' + no, itemLine(a) + (a.factoryDue ? ' · dispatch by ' + a.factoryDue : ''), id);
+    if (a.status === 'dispatched' && ['received', 'delivered'].includes(b.status)) return;   /* Admin undid "received" */
     if (a.status === 'dispatched') return notify({ roles: ['admin', 'subadmin'], storeId: store }, by, '🚚 Dispatched · ' + no, itemLine(a) + ' — dispatched by the factory', id);
     if (a.status === 'delivered') return notify({ roles: ['admin', 'subadmin'] }, by, '🎁 Delivered · ' + no, itemLine(a), id);
     if (a.status === 'received') return;
