@@ -171,10 +171,27 @@ Default touch by purity: `TOUCH` (14KT 58.5 …), editable. Final bill (`sheetFi
 client's own rates (diamond ₹/ct, making, booked gold rate). Extra diamonds come into the final bill as `calc.dct5..8` + `dtype5..8`
 with a client rate `d5Rate..d8Rate` (0 = no charge); `calcValues()` adds them to the stones and the diamond total.
 
-Factory bill PDF: `factoryBillHtml()` + `makeFactoryPdf()` — offered right after dispatch and on the slip ("📄 Save factory
-bill PDF", factory + Admin / Sub Admin): order no., bill to Deeva Diamonds — store + address, item, actual weights, hallmark,
-gold fine / money, every line, labour, other, total. Saved on the phone: APK `DeevaApp.savePdf` → Downloads › Deeva Orders;
-browser download (iPhone: share sheet → Save to Files). `htmlToPdf()` is shared with the client receipt.
+Factory bill PDF = **"Dispatch slip & bill"** (owner's word, 1 Dec 2026; heading "DISPATCH SLIP · FACTORY BILL", file
+`Dispatch-Slip-Bill-<order no>.pdf`): `factoryBillHtml()` + `makeFactoryPdf()` — offered right after dispatch and on the slip
+("📄 Dispatch slip & bill — PDF", factory + Admin / Sub Admin): order no., bill to Deeva Diamonds — store + address, item, actual weights, hallmark,
+gold fine / money, every line, labour, other, total. Saved on the phone: APK `DeevaApp.savePdf` → Downloads › Deeva Orders.
+`htmlToPdf()` is shared with the client receipt.
+
+**PDFs on iPhone / in browsers (owner's report 1 Dec 2026: "PDFs do not download on iPhone"):** Safari opens the Share
+sheet only while a tap is being handled (WebKit does not carry the tap over to the seconds html2canvas takes), and an app
+added to the Home Screen cannot download at all — so the old "build, then share / download automatically" did nothing on
+iPhone. Now every browser PDF goes through `pdfReady(blob, name, {text, phone, toWhatsApp})`: on iPhone / iPad (`IOS`,
+incl. iPadOS) or wherever `navigator.canShare({files})` works, a **"📄 PDF ready" sheet** opens; its button
+(`data-act="pdf-share"` → `pdfShareTap()`) calls `navigator.share({files})` straight inside the tap (Save to Files ·
+WhatsApp · Print), plus "⬇️ Download" (real `<a download>` link) and "👁️ Open the PDF" (blob in a new tab). Computers /
+browsers without file sharing: normal automatic download (+ the WhatsApp chat sheet for receipts). APK unchanged (native
+bridge). `savePdfFile()` (factory bill, Shine PDF buttons) and `sharePdf()` (receipts) both end in `pdfReady()`.
+**`tools/pdf_check.py`** (`python3 tools/pdf_check.py [--old <ref>]` → PASS) builds the demo, uses the REAL html2canvas /
+jsPDF (npm copies of the cdnjs files when cdnjs is blocked), and on an emulated iPhone 13 (mocked `navigator.share`
+recording how long after the tap it was called) and a desktop (download) makes every PDF — factory dispatch slip & bill,
+client receipt (save + WhatsApp), Shine enrolment form / payment receipt / statement / receipt to WhatsApp, Admin's
+factory bill — and opens each with pypdf (1 page, A5 width, image inside). `--old HEAD~1` shows the old flow failing
+(share asked 200–500 ms after the tap). Run it after any PDF change.
 Receipt to the client: only the Android app can put the PDF straight into the client's chat (`sharePdfWhatsApp`, jid
 extra); a browser downloads it and opens the chat (WhatsApp does not let websites attach files).
 

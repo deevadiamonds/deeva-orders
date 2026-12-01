@@ -408,13 +408,13 @@ async def main():
         await pg.wait_for_function("!document.querySelector('#sheet .sheet')")
         fb = await pg.evaluate('window.__fbill')
         if SHOTS: SHOTS.mkdir(parents=True, exist_ok=True); (SHOTS / 'factory-bill.html').write_text('<base href="file://' + str(ROOT / 'web') + '/">' + fb, encoding='utf8')
-        for x in ['FACTORY BILL', 'Deeva Diamonds — Raipur', 'Currency Tower', '2.051 g', '₹14,848.4', 'IGI123', 'AB1234', '59%']:
+        for x in ['DISPATCH SLIP · FACTORY BILL', 'Deeva Diamonds — Raipur', 'Currency Tower', '2.051 g', '₹14,848.4', 'IGI123', 'AB1234', '59%']:
             assert x in fb, (x, fb[:400])
         for x in ['Nitu', '9777365551', 'Nishant']:
             assert x not in fb, 'factory PDF shows ' + x
-        assert fname.startswith('Factory-Bill-') and fname.endswith('.pdf'), fname
+        assert fname.startswith('Dispatch-Slip-Bill-') and fname.endswith('.pdf'), fname
         assert await pg.eval_on_selector_all('[data-act="fpdf"]', 'l => l.length') == 1, 'PDF button on the slip'
-        print('ok  factory bill PDF saved with order number (' + fname + '), store + address, no client / store person')
+        print('ok  dispatch slip & factory bill PDF saved with order number (' + fname + '), store + address, no client / store person')
         bill = await pg.evaluate("Object.entries(__fake.store).find(([k]) => k.endsWith('/factory/bill'))[1]")
         assert bill['goldMode'] == 'fine' and abs(bill['fine'] - 2.051) < 1e-9 and bill['total'] == 14848.4, bill
         d2 = [l for l in bill['lines'] if l['kind'] == 'd' and l['n'] == 2]

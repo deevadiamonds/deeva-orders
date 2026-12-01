@@ -1383,7 +1383,7 @@ function slipBlock(o, bill){
     if (bill.other) b += row('Other', money2(bill.other));
     b += row('<b>Factory total</b>', '<b>' + money2(bill.total) + '</b>' + (bill.goldMode === 'fine' ? ' <small>+ fine ' + fmtG(bill.fine) + '</small>' : ''), 'net');
     h += `<div class="lbl" style="margin-top:12px">🔒 Factory bill ${isFactory() ? '' : '<span class="small muted" style="font-weight:400">(Admin / Sub Admin only)</span>'}</div><div class="wbox" style="margin:0">${b}</div>
-      <button class="btn sm" data-act="fpdf" style="margin-top:10px">📄 Save factory bill PDF</button>`;
+      <button class="btn sm" data-act="fpdf" style="margin-top:10px">📄 Dispatch slip & bill — PDF</button>`;
   }
   return h + `</div>`;
 }
@@ -1812,7 +1812,7 @@ async function doDispatch(){
   const ok = await batch([{op: 'update', path: 'orders/' + id, data: stamp(upd)}, {op: 'set', path: 'orders/' + id + '/factory/bill', data: bill}]);
   if (ok) {
     S.fbill[id] = bill;
-    openSheet('🚚 Dispatch recorded', `<p>${esc(o.no)} · ${esc(fmtWhen(now))}</p><p class="small muted">Save the factory bill as a PDF on this phone. It carries the order number, so you can quote it on your invoice later. You can save it again at any time from the order page.</p><button class="btn primary big" data-act="fpdf" data-id="${esc(id)}">📄 Save factory bill PDF</button>`, {id});
+    openSheet('🚚 Dispatch recorded', `<p>${esc(o.no)} · ${esc(fmtWhen(now))}</p><p class="small muted">Save the dispatch slip with your bill as a PDF on this phone. It carries the order number, so you can quote it on your invoice later. You can save it again at any time from the order page.</p><button class="btn primary big" data-act="fpdf" data-id="${esc(id)}">📄 Dispatch slip & bill — PDF</button>`, {id});
   }
 }
 function sheetSchedule(id){
@@ -2086,7 +2086,7 @@ function factoryBillHtml(o, bill){
   const ct = xs => r3((xs || []).reduce((t, x) => t + num(x.ct), 0));
   return `<div style="width:560px;background:#fff;color:${INK};font-family:Mukta,Montserrat,Arial,sans-serif;font-size:13px;line-height:1.4">
   <div style="background:linear-gradient(120deg,#0f5330,#0a271b);padding:18px 26px;display:flex;align-items:center;justify-content:space-between;gap:14px">
-    <div style="color:#f6eedc"><div style="font:700 10.5px Montserrat,Arial,sans-serif;letter-spacing:2.6px;color:#e7b150">FACTORY BILL</div><div style="font-size:11.5px;opacity:.85">Dispatched ${esc(fmtWhen(d.at || bill.at))}</div></div>
+    <div style="color:#f6eedc"><div style="font:700 10.5px Montserrat,Arial,sans-serif;letter-spacing:2.6px;color:#e7b150">DISPATCH SLIP · FACTORY BILL</div><div style="font-size:11.5px;opacity:.85">Dispatched ${esc(fmtWhen(d.at || bill.at))}</div></div>
     <div style="text-align:right;color:#f6eedc"><div style="font:700 10.5px Montserrat,Arial,sans-serif;letter-spacing:2.6px;color:#e7b150">ORDER NO.</div><div style="font:700 21px 'Playfair Display',Georgia,serif">${esc(o.no)}</div></div>
   </div>
   <div style="padding:14px 26px 18px">
@@ -2108,10 +2108,10 @@ async function makeFactoryPdf(id){
   const o = getOrder(id), bill = S.fbill[id];
   if (!o || !bill) return toast('The factory bill is still loading.', 'bad');
   if (S.pdfBusy) return; S.pdfBusy = true;
-  toast('Preparing the factory bill PDF…');
+  toast('Preparing the dispatch slip & bill PDF…');
   try {
     const {pdf, canvas} = await htmlToPdf(factoryBillHtml(o, bill));
-    const name = 'Factory-Bill-' + o.no + '.pdf';
+    const name = 'Dispatch-Slip-Bill-' + o.no + '.pdf';
     if (window.__demoPdfPreview) {
       const lb = document.createElement('div'); lb.className = 'lightbox'; lb.style.overflow = 'auto'; lb.style.placeItems = 'start center';
       lb.innerHTML = `<div style="max-width:560px;width:100%"><img src="${canvas.toDataURL('image/jpeg', 0.9)}" alt="Factory bill" style="max-height:none;width:100%"><p>${esc(name)} — in the live app this PDF is saved on the phone</p></div><button aria-label="Close">✕</button>`;
@@ -2121,21 +2121,51 @@ async function makeFactoryPdf(id){
   } catch (e) { console.error(e); toast('The PDF could not be created — ' + (e.message || errText(e)), 'bad'); }
   S.pdfBusy = false;
 }
-/* keep a PDF on this phone: the Android app saves it to Downloads › Deeva Orders; a browser downloads it */
+/* iPhone / iPad (also iPadOS, which says "Mac"): Safari only opens Share or a download straight after a tap, never seconds
+   later when the PDF is ready — and an app added to the Home Screen cannot download at all. So on iPhone, and wherever the
+   browser can share files, a finished PDF waits in a "PDF ready" sheet: tapping its button opens the Share sheet at once
+   (Save to Files · WhatsApp · Print …), with Download / Open as a second way. Owner's report, 1 Dec 2026. */
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function canShareFile(file){ try { return !!(navigator.canShare && navigator.canShare({files: [file]})); } catch (e) { return false; } }
+function pdfReady(blob, name, opt){
+  opt = opt || {};
+  const file = new File([blob], name, {type: 'application/pdf'});
+  if (S.pdfReady && S.pdfReady.url) setTimeout(((u) => () => URL.revokeObjectURL(u))(S.pdfReady.url), 120000);
+  const url = URL.createObjectURL(blob);
+  S.pdfReady = {file, url, name, text: opt.text || '', toWhatsApp: !!opt.toWhatsApp};
+  const share = canShareFile(file);
+  if (!IOS && !share) {   /* computer / older browser: a normal download works */
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    if (opt.toWhatsApp && opt.phone) openSheet('Send on WhatsApp', `<p>The PDF has been saved to this device (${esc(name)}). Open the chat and attach the PDF using 📎.</p><a class="btn wa big" target="_blank" rel="noopener" href="${esc(waLink(opt.phone, opt.text || ''))}">Open the WhatsApp chat</a><p class="small muted" style="margin:10px 0 0">A browser cannot place a file inside a WhatsApp chat. In the Deeva Orders Android app, this opens the chat with the PDF already attached.</p>`, {});
+    else toast('PDF downloaded: ' + name);
+    return;
+  }
+  const kb = Math.max(1, Math.round(blob.size / 1024));
+  $$('#toasts .toast').forEach(t => { if (/^Preparing/.test(t.textContent)) t.remove(); });   /* do not cover the button */
+  openSheet('📄 PDF ready', `<p class="small muted" style="margin:-6px 0 12px">${esc(name)} · ${kb} KB</p>
+    ${share ? `<button class="btn ${opt.toWhatsApp ? 'wa' : 'primary'} big" data-act="pdf-share">${opt.toWhatsApp ? '📲 Send the PDF — choose WhatsApp' : '📥 Save or share the PDF'}</button>
+    <p class="small muted" style="margin:8px 0 14px">${opt.toWhatsApp ? 'In the list, tap WhatsApp and choose the customer' + (opt.phone ? ' (' + esc(opt.phone) + ')' : '') + '. To keep a copy, choose “Save to Files”.' : (IOS ? 'In the list, tap “Save to Files” to keep it on this iPhone, or WhatsApp / Print.' : 'Choose where to save or send it.')}</p>` : ''}
+    <div class="btns"><a class="btn ${share ? '' : 'primary'}" href="${url}" download="${esc(name)}" data-act="pdf-dl">⬇️ Download</a><a class="btn" href="${url}" target="_blank" rel="noopener">👁️ Open the PDF</a></div>
+    ${opt.toWhatsApp && opt.phone ? `<a class="btn ghost" style="margin-top:10px" target="_blank" rel="noopener" href="${esc(waLink(opt.phone, opt.text || ''))}">Open the customer’s WhatsApp chat (message only)</a>` : ''}`, {pdf: true});
+}
+/* called straight from the tap (no waiting before navigator.share), so iPhone allows it */
+function pdfShareTap(){
+  const r = S.pdfReady; if (!r) return;
+  const data = {files: [r.file], title: r.name};
+  if (r.toWhatsApp && r.text) data.text = r.text;
+  let p;
+  try { p = navigator.share(data); } catch (e) { return toast('Sharing is not available here — please use Download or Open the PDF.', 'bad'); }
+  p.then(() => { toast(r.toWhatsApp ? 'Done.' : 'PDF saved / shared.'); if (S.sheet && S.sheet.pdf && !r.toWhatsApp) closeSheet(); },
+    e => { if (!e || e.name !== 'AbortError') toast('Could not open Share (' + ((e && e.message) || 'blocked') + ') — please use Download or Open the PDF.', 'bad'); });
+}
+/* keep a PDF on this phone: the Android app saves it to Downloads › Deeva Orders; iPhone / browsers: see pdfReady() */
 async function savePdfFile(blob, name){
   if (NATIVE && (NATIVE.savePdf || NATIVE.sharePdf)) {
     const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
     if (NATIVE.savePdf) NATIVE.savePdf(b64, name); else NATIVE.sharePdf(b64, name, '');
     return;
   }
-  const file = new File([blob], name, {type: 'application/pdf'});
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare && navigator.canShare({files: [file]})) {
-    try { await navigator.share({files: [file], title: name}); return; } catch (e) { if (e && e.name === 'AbortError') return; }
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  toast('PDF saved: ' + name + ' (Downloads)');
+  pdfReady(blob, name, {});
 }
 async function makeReceiptPdf(id, toWhatsApp){
   const o = getOrder(id), p = getPriv(id);
@@ -2164,16 +2194,7 @@ async function sharePdf(blob, name, text, phone, toWhatsApp){
     else NATIVE.sharePdf(b64, name, text);
     return;
   }
-  const file = new File([blob], name, {type: 'application/pdf'});
-  if (navigator.canShare && navigator.canShare({files: [file]})) {
-    try { await navigator.share({files: [file], title: name, text}); return; } catch (e) { if (e && e.name === 'AbortError') return; }
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  if (toWhatsApp && phone) {
-    openSheet('Send receipt on WhatsApp', `<p>The PDF has been saved to this device (${esc(name)}). Open the client’s chat and attach the PDF using 📎.</p><a class="btn wa big" target="_blank" rel="noopener" href="${esc(waLink(phone, text))}">Open the client’s WhatsApp chat</a><p class="small muted" style="margin:10px 0 0">A browser cannot place a file inside a WhatsApp chat. In the Deeva Orders Android app, this button opens the client’s chat with the PDF already attached.</p>`, {});
-  } else toast('PDF downloaded. Attach it in WhatsApp and send it to the client' + (phone ? ' (' + phone + ')' : '') + '.');
+  pdfReady(blob, name, {text, phone, toWhatsApp});
 }
 /* ---------- media picker (photo / video / voice note) ---------- */
 const MAX_VIDEO = 300 * 1024 * 1024;
@@ -4353,6 +4374,8 @@ document.addEventListener('click', e => {
     case 'notif-on': if ('Notification' in window) Notification.requestPermission().then(p => { if (p === 'granted') { toast('Notifications turned on.'); setupPush(); } render(); }); break;
     case 'notif-later': try { localStorage.setItem('do.notif.later', '1'); } catch (x) {} render(); break;
     case 'sheet-close': closeSheet(); break;
+    case 'pdf-share': pdfShareTap(); break;
+    case 'pdf-dl': if (IOS) toast('If nothing happens, use “Save or share the PDF” or “Open the PDF”.'); break;
     case 'sheet-bg': if (e.target === t) closeSheet(); break;
     case 'zoom': {
       const lb = document.createElement('div'); lb.className = 'lightbox';
