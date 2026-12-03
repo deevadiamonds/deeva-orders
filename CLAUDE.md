@@ -21,6 +21,7 @@ paths, Firebase projects or users between the two.
 | Firebase | project `deeva-orders` (number 395857273671, Blaze): Auth Email/Password, Firestore asia-south1, Storage `deeva-orders.firebasestorage.app` (US-CENTRAL1), Functions asia-south1, FCM. Web config + VAPID in `web/config.js`; Android `android/app/google-services.json` |
 | Rules, indexes, storage rules, functions | auto-deployed by `firebase.yml` (secret `FIREBASE_SERVICE_ACCOUNT` = `github-deploy@deeva-orders.iam.gserviceaccount.com`, role Owner). Read failures via `gh api repos/deevadiamonds/deeva-orders/check-runs/<job_id>/annotations` |
 | Go-live guide (Hindi) | Claude Doc https://claude.ai/artifact/DLnzTmKMQZhYG6jJjoo1Vu |
+| Login check | `.github/workflows/login-check.yml` (push to `tools/login-check.txt` — first line = words to look for — or dispatch): annotations list factory logins + matching Login IDs → user, role, factory, active, account, last sign-in. Never prints passwords. Use when someone "cannot log in" |
 
 ## The problem it solves
 
@@ -238,6 +239,15 @@ extra); a browser downloads it and opens the chat (WhatsApp does not let website
   appended at dispatch). Any status change refreshes the order's row in All orders (matched on order no. in column B).
   Saving the link / "Copy all orders again" (`syncReq`) rewrites all three tabs. Errors go to `config/sheet.status` and show
   on the Team page; `tools/sheet-status.js` prints the status in the deploy run. Offline test: fake Sheets server (scratch).
+
+## Sign-in
+
+One link for everyone (store, office, factory): the Login ID decides what the person sees. Login IDs are lowercased and
+trimmed. **Passwords (owner's report 3 Dec 2026 — a new factory login "krishna123" never worked):** the Admin's "Create
+login" / "Set a new password" fields were plain text inputs, so the phone capitalised the first letter (and a keyboard
+may add a space). Now `u-pw` / `np-pw` have `autocapitalize="none" autocorrect="off"` and are trimmed, the login form has
+a Show / Hide button (`pw-eye`), and `signInTolerant()` retries a wrong password once more trimmed and with the first
+letter's case flipped (for logins made before the fix).
 
 ## Data model (Firestore)
 

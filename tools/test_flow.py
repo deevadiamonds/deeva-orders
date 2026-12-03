@@ -816,6 +816,16 @@ async def main():
         await pg.fill('#l-id', 'nishant'); await pg.fill('#l-pw', 'nope'); await pg.click('#l-submit')
         await pg.wait_for_selector('#l-err:not([hidden])')
         print('ok  wrong password rejected')
+        # logins made before 3 Dec 2026: the phone may have capitalised the password's first letter (or added a space)
+        await pg.click('[data-act="pw-eye"]')
+        assert await pg.get_attribute('#l-pw', 'type') == 'text', 'Show password'
+        await pg.fill('#l-pw', ' Nishant1 '); await pg.click('#l-submit')
+        await pg.wait_for_selector('#login-form', state='detached', timeout=8000)
+        await logout()
+        src = (ROOT / 'web/index.html').read_text()
+        for f in ('u-pw', 'np-pw'):
+            assert re.search(r'id="%s"[^>]*autocapitalize="none"[^>]*autocorrect="off"' % f, src), f + ': phones must not capitalise passwords'
+        print('ok  sign-in forgives a capitalised first letter / extra spaces; Show password; password fields without auto-capitals')
 
         real = [e for e in errs if 'favicon' not in e and 'ERR_FILE_NOT_FOUND' not in e and 'net::' not in e]
         if real:

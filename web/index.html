@@ -816,7 +816,7 @@ function renderLogin(){
     <div class="err" id="l-err" hidden></div><div class="ok-msg" id="l-ok" hidden></div>
     <form id="login-form">
       <div class="fld"><label for="l-id">Login ID (or Admin email)</label><input class="in" id="l-id" autocapitalize="none" autocomplete="username" required></div>
-      <div class="fld"><label for="l-pw">Password</label><input class="in" id="l-pw" type="password" autocomplete="current-password" required></div>
+      <div class="fld"><label for="l-pw">Password</label><div class="inp"><input id="l-pw" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" required><button class="btn sm" type="button" data-act="pw-eye" style="flex:none">Show</button></div></div>
       <button class="btn primary big" id="l-submit" type="submit">Sign in</button>
     </form>
     <p class="small muted center" style="margin:12px 0 0">Forgot your password? Please ask the Admin to set a new one. The Admin can request a <button class="btn ghost sm" data-act="reset-pw" type="button">reset link</button> by email.</p></div>`);
@@ -854,6 +854,18 @@ async function doSetup(){
     try { if (B.auth.current()) await B.auth.signOut(); } catch (x) {}
   }
 }
+/* Phones used to capitalise the first letter of a password typed when the Admin created a login (and a keyboard may add a
+   space after a word). Those fields no longer do that; for logins made before (owner's report 3 Dec 2026: a new factory
+   could not sign in), a wrong password is tried once more with the first letter flipped and without outer spaces. */
+async function signInTolerant(email, pw){
+  try { return await B.auth.signIn(email, pw); }
+  catch (e) {
+    if (!/invalid-credential|wrong-password/.test((e && e.code) || '')) throw e;
+    const t = pw.trim(), f = t.charAt(0), alt = [t, (f === f.toLowerCase() ? f.toUpperCase() : f.toLowerCase()) + t.slice(1)].filter((v, i, a) => v && v !== pw && a.indexOf(v) === i);
+    for (const v of alt) { try { return await B.auth.signIn(email, v); } catch (x) { if (!/invalid-credential|wrong-password/.test((x && x.code) || '')) throw x; } }
+    throw e;
+  }
+}
 async function doLogin(){
   const id = $('#l-id').value.trim().toLowerCase(), pw = $('#l-pw').value;
   const btn = $('#l-submit'); btn.disabled = true; showErr('#l-err', '');
@@ -864,7 +876,7 @@ async function doLogin(){
       if (!l.exists) throw {code: 'auth/invalid-login'};
       email = l.data.email;
     }
-    await B.auth.signIn(email, pw);
+    await signInTolerant(email, pw);
   } catch (e) { showErr('#l-err', authErr(e)); }
   btn.disabled = false;
 }
@@ -3060,7 +3072,7 @@ function renderTeam(){
     <div id="u-store-wrap"><div class="lbl">Which store?</div><div class="chips" id="u-store" style="margin-bottom:6px">${stores.map((s, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-act="pick1" data-g="u-store" data-v="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
     <p class="small muted" style="margin:0 0 12px">Store manager: creates and views their own store’s orders, including prices and payments. Sub Admin: approves orders and has full access to all stores, the dashboard and activity (but cannot change the Admin’s account). Factory: sees product details, photos, videos and voice notes, and updates the stage — never prices or client details.</p>
     <div class="two"><div class="fld"><label for="u-lid">Login ID</label><input class="in" id="u-lid" autocapitalize="none" placeholder="nishant"></div>
-    <div class="fld"><label for="u-pw">Password</label><input class="in" id="u-pw" placeholder="At least 6"></div></div>
+    <div class="fld"><label for="u-pw">Password</label><input class="in" id="u-pw" placeholder="At least 6" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div></div>
     <div class="fld"><label for="u-phone">WhatsApp number</label><input class="in" id="u-phone" type="tel" inputmode="numeric" placeholder="10 digits"></div>
     <button class="btn primary big" data-act="u-add" id="u-add">Create login</button></div>`;
   h += `<div class="card"><h3>All members</h3>` + list.map(u => `<div class="urow ${u.active ? '' : 'off'}"><span class="av">${esc(initial(u.name))}</span><div class="nm"><b>${esc(u.name)} ${u.uid === S.authUser.uid ? '<span class="pill gold">You</span>' : ''}</b><small>${esc(ROLES[u.role] || u.role)}${u.role === 'store' && u.storeId ? ' · ' + esc(storeName(u.storeId)) : ''}${u.role === 'factory' ? ' · ' + (u.factoryId && factoryName(u.factoryId) ? esc(factoryName(u.factoryId)) : '<span style="color:var(--bad)">no factory</span>') : ''} · ID: ${esc(u.loginId || '')}${u.phone ? ' · 📱 ' + esc(u.phone) : ''}${u.active ? '' : ' · Disabled'}</small></div>
@@ -3148,7 +3160,7 @@ async function saveStore(){
   if (ok) { closeSheet(); toast('Store saved.'); }
 }
 async function addUser(){
-  const name = $('#u-name').value.trim(), lid = $('#u-lid').value.trim().toLowerCase(), pw = $('#u-pw').value, phone = phone10($('#u-phone').value);
+  const name = $('#u-name').value.trim(), lid = $('#u-lid').value.trim().toLowerCase(), pw = $('#u-pw').value.trim(), phone = phone10($('#u-phone').value);
   const roleV = (($('#u-role .chip.on') || {}).dataset || {}).v || 'store';
   const storeId = roleV === 'store' ? ((($('#u-store .chip.on') || {}).dataset || {}).v || '') : '';
   const factoryId = roleV === 'factory' ? ((($('#u-fac .chip.on') || {}).dataset || {}).v || '') : '';
@@ -3195,12 +3207,12 @@ function userMenu(uid){
 function userNewPw(){
   const uid = S.sheet.uid, u = S.users[uid];
   openSheet('New Password — ' + u.name, `<p class="small muted" style="margin-top:-6px">The old password will stop working immediately. The Login ID remains the same (${esc(u.loginId || '')}).</p>
-    <div class="fld"><label for="np-pw">New password (at least 6 characters)</label><input class="in" id="np-pw" autocomplete="off"></div>
+    <div class="fld"><label for="np-pw">New password (at least 6 characters)</label><input class="in" id="np-pw" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div>
     <button class="btn primary big" data-act="um-newpw-do">Set password</button>`, {uid});
 }
 async function userNewPwDo(){
   const uid = S.sheet.uid, u = S.users[uid];
-  const pw = $('#np-pw').value;
+  const pw = $('#np-pw').value.trim();
   if (pw.length < 6) return toast('The password must be at least 6 characters.', 'bad');
   try {
     const email = (u.loginId || 'user').replace(/[^a-z0-9]/g, '') + '-' + Math.random().toString(36).slice(2, 7) + '@' + (B.projectId || 'deeva-orders') + '.firebaseapp.com';
@@ -4440,6 +4452,7 @@ document.addEventListener('click', e => {
     case 'go': e.preventDefault(); go(t.dataset.to); break;
     case 'logout': logout(); break;
     case 'reset-pw': sendResetLink(); break;
+    case 'pw-eye': { const i = $('#l-pw'); if (i) { const show = i.type === 'password'; i.type = show ? 'text' : 'password'; t.textContent = show ? 'Hide' : 'Show'; i.focus(); } break; }
     case 'filter': S.filter = t.dataset.v; render(); break;
     case 'hist-load': loadHistory(); break;
     case 'store-filter': S.storeFilter = t.dataset.v; render(); break;
