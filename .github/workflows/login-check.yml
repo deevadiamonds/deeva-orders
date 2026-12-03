@@ -1,0 +1,32 @@
+name: Login check
+# When someone cannot sign in: lists factory logins + any Login ID / name containing the words in
+# tools/login-check.txt (first line), with account status and last sign-in. Never prints passwords.
+on:
+  push:
+    branches: [main]
+    paths: ['tools/login-check.txt', 'tools/login-check.js', '.github/workflows/login-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check logins
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          export LOGIN_CHECK="$(head -n 1 tools/login-check.txt 2>/dev/null)"
+          mkdir -p "$RUNNER_TEMP/n" && (cd "$RUNNER_TEMP/n" && npm init -y >/dev/null && npm i --silent firebase-admin@12 >/dev/null)
+          NODE_PATH="$RUNNER_TEMP/n/node_modules" node tools/login-check.js > out.txt 2>&1 || true
+          cat out.txt
+          while IFS= read -r line; do echo "::notice title=Login check::$line"; done < out.txt
+          rm -f "$RUNNER_TEMP/sa.json"
