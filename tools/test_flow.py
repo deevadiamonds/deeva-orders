@@ -325,6 +325,19 @@ async def main():
         print('ok  factory sees the order weight for the CAD: gross ' + sp['grossWt'] + ' g, net gold ' + sp['netWt'] + ' g')
         assert await pg.eval_on_selector_all('.gal audio', 'l => l.length') >= 1
         await shot('05-order-factory-new')
+        # the factory can keep every photo / video / voice note it sees (owner, 23 Dec 2026)
+        assert await pg.eval_on_selector_all('.gal [data-act="media-dl"]', 'l => l.length') >= 2, 'download for the photo and its voice note'
+        async with pg.expect_download(timeout=8000) as dl:
+            await pg.click('.gal [data-act="media-dl"] >> nth=0')
+        fn = (await dl.value).suggested_filename
+        assert re.match(r'^DD-\d{4}-\d{3}-Photo-1\.(jpg|jpeg|png|webp)$', fn), fn
+        await pg.click('.gal img[data-act="zoom"] >> nth=0')
+        await pg.wait_for_selector('.lightbox [data-act="media-dl"]')
+        async with pg.expect_download(timeout=8000) as dl:
+            await pg.click('.lightbox [data-act="media-dl"]')
+        assert (await dl.value).suggested_filename == fn
+        assert not await pg.query_selector('.lightbox')
+        print('ok  factory downloads a photo (' + fn + ') from the order and from the enlarged view; voice note too')
         print('ok  factory sees 4Cs, gemstone, photo + its voice note; no client / price / receipt')
         await pg.click('.alertbox.ok [data-act="stage-quick"]')
         await pg.wait_for_function("document.querySelector('#stickbar').innerText.includes('Next')")

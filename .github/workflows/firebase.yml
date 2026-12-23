@@ -6,7 +6,7 @@ name: Firebase (rules + notifications)
 on:
   push:
     branches: [main]
-    paths: ['firestore.rules', 'storage.rules', 'firestore.indexes.json', 'firebase.json', '.firebaserc', 'functions/**', 'tools/storage-selftest.js', 'tools/sheet-status.js', 'tools/migrate-factories.js', 'tools/migrate-weights.js', 'tools/sheet-shine-once.js', '.github/workflows/firebase.yml']
+    paths: ['firestore.rules', 'storage.rules', 'firestore.indexes.json', 'firebase.json', '.firebaserc', 'functions/**', 'tools/storage-selftest.js', 'tools/sheet-status.js', 'tools/migrate-factories.js', 'tools/migrate-weights.js', 'tools/sheet-shine-once.js', 'storage-cors.json', '.github/workflows/firebase.yml']
   workflow_dispatch:
 
 concurrency:
@@ -99,6 +99,17 @@ jobs:
           SOFT=$(gcloud storage buckets describe "gs://$BUCKET" --format='value(soft_delete_policy.retentionDurationSeconds)' 2>/dev/null)
           echo "::notice title=Backups::Daily database backup kept ${SCHED:-?} · point-in-time recovery ${PITR:-?} · deleted photos kept ${SOFT:-?} s"
           if grep -q failed "$RUNNER_TEMP/bk.log"; then echo "::warning title=Backups::$(tr '\n' ' ' < "$RUNNER_TEMP/bk.log" | head -c 900)"; fi
+
+      - name: Downloads in the app (photos / videos may be fetched by the app's own website — storage-cors.json)
+        if: steps.cred.outputs.ok == 'true'
+        continue-on-error: true
+        run: |
+          BUCKET=$(python3 -c "import re;print(re.search(r'storageBucket:\s*\"([^\"]+)\"', open('web/config.js').read()).group(1))")
+          if gcloud storage buckets update "gs://$BUCKET" --cors-file=storage-cors.json --quiet > "$RUNNER_TEMP/cors.log" 2>&1; then
+            echo "::notice title=Downloads::Photos and videos can be downloaded from $(python3 -c "import json;print(', '.join(json.load(open('storage-cors.json'))[0]['origin']))")"
+          else
+            echo "::warning title=Downloads::Could not set the download permission on the photo storage: $(tail -c 600 "$RUNNER_TEMP/cors.log" | tr '\n' ' ')"
+          fi
 
       - name: Deploy security rules and indexes
         if: steps.cred.outputs.ok == 'true'

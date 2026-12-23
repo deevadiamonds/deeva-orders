@@ -136,6 +136,22 @@ async def run(demo, libs, iphone=True, expect_tap=True):
         await pg.evaluate("id => location.hash = '#/o/' + id", oid)
         await pg.wait_for_selector('[data-act="fpdf"]')
         await take('Factory · dispatch slip & bill', '[data-act="fpdf"]', 'Dispatch-Slip-Bill-')
+        if iphone and expect_tap:   # a photo of the order: the same "ready" sheet, Share inside the tap → Save Image
+            mid = await pg.evaluate("""Object.keys(__fake.store).filter(k => /^orders\\/[^/]+$/.test(k)).map(k => [k.split('/')[1], __fake.store[k]])
+              .filter(([i, o]) => o.factoryVisible && o.factoryId === 'f_kk' && Object.keys(o.media || {}).length).map(x => x[0])[0]""")
+            assert mid, 'no KK order with photos in the demo'
+            await pg.evaluate("id => location.hash = '#/o/' + id", mid)
+            await pg.wait_for_selector('.gal [data-act="media-dl"]')
+            n0 = await pg.evaluate('window.__shares.length')
+            await pg.click('.gal [data-act="media-dl"] >> nth=0')
+            await pg.wait_for_selector('#sheet [data-act="pdf-share"]', timeout=15000)
+            await pg.wait_for_timeout(300)
+            await pg.click('#sheet [data-act="pdf-share"]')
+            await pg.wait_for_function(f'window.__shares.length > {n0}', timeout=15000)
+            sh = (await pg.evaluate('window.__shares'))[-1]
+            assert sh['type'].startswith('image/') and sh['after'] < 100 and sh['size'] > 100, {k: sh[k] for k in ('name', 'type', 'size', 'after')}
+            print(f"  ok  Factory · photo download on iPhone: {sh['name']} ({sh['type']}, {sh['size']} bytes) · Share asked {sh['after']} ms after the tap")
+            await close_sheets()
         # store manager: client receipt (save, and for WhatsApp)
         await as_user('nishant-x2@demo')
         rid = await pg.evaluate("""Object.keys(__fake.store).filter(k => /^orders\\/[^/]+$/.test(k) && __fake.store[k].storeId === 's_rpr' && ['dispatched','received','delivered'].includes(__fake.store[k].status)).map(k => k.split('/')[1])[0]""")

@@ -254,9 +254,10 @@ main{max-width:680px;margin:0 auto;padding-block:14px 130px;padding-left:max(16p
 .sheet h2{font-size:19px;margin:4px 0 12px;display:flex;align-items:center;gap:8px}
 .sheet h2 button{margin-left:auto}
 .lightbox{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.92);display:grid;place-items:center;padding:12px}
-.lightbox img{max-width:100%;max-height:88vh;border-radius:8px}
+.lightbox img{max-width:100%;max-height:80vh;border-radius:8px}
 .lightbox p{color:#fff;text-align:center;margin:10px 0 0}
-.lightbox button{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:12px;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:22px;width:44px;height:44px;border-radius:50%}
+.lightbox p .btn{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)}
+.lightbox > button{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:12px;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:22px;width:44px;height:44px;border-radius:50%}
 .miss-list{margin:0 0 12px;padding:0;list-style:none}
 .miss-list li{padding:9px 12px;border:1px solid var(--bad);background:var(--bad-soft);color:var(--bad);border-radius:10px;margin-bottom:6px;cursor:pointer;font-weight:600}
 .sum{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 12px;margin-bottom:12px}
@@ -1262,14 +1263,56 @@ function specBlock(o){
 }
 function galleryHtml(items, internal, o){
   if (!items.length) return '';
-  return `<div class="gal">` + items.map(m => {
-    const del = isOwner() ? `<button class="btn ghost sm" data-act="media-del" data-id="${esc(m.id)}" data-priv="${internal ? 1 : 0}" style="color:var(--bad);margin-top:4px">🗑️ Delete</button>` : '';
+  return `<div class="gal">` + items.map((m, i) => {
+    const dl = mediaDlBtn(m.url, mediaName(m, o, i + 1, m.kind, m.path)) + (m.voiceUrl ? mediaDlBtn(m.voiceUrl, mediaName(m, o, i + 1, 'audio', m.voicePath), '⬇️ Voice note') : '');
+    const del = isOwner() ? `<button class="btn ghost sm" data-act="media-del" data-id="${esc(m.id)}" data-priv="${internal ? 1 : 0}" style="color:var(--bad)">🗑️ Delete</button>` : '';
     const voice = m.voiceUrl ? `<audio id="gv-${esc(m.id)}" src="${esc(m.voiceUrl)}" controls preload="none" style="display:block;width:100%;margin:6px 0 0"></audio>` : '';
-    const cap = `<div class="cap">${internal ? '<span class="lock">🔒 Store / Admin only</span><br>' : ''}${m.voiceUrl ? '<span class="small" style="font-weight:600">🎙️ Voice note on this reference:</span>' + voice : ''}${esc(m.desc || '')}<small>${esc(mediaWho(m, o))} · ${esc(fmtWhen(m.at))}${m.stage ? ' · ' + esc(STAGE_SHORT[m.stage] || m.stage) : ''}</small>${del}</div>`;
-    if (m.kind === 'image') return `<div class="gi ${m.voiceUrl ? 'wide' : ''}"><img src="${esc(m.url)}" alt="" loading="lazy" data-act="zoom" data-src="${esc(m.url)}" data-cap="${esc(m.desc || '')}" ${m.voiceUrl ? 'style="aspect-ratio:4/3"' : ''}>${cap}</div>`;
+    const cap = `<div class="cap">${internal ? '<span class="lock">🔒 Store / Admin only</span><br>' : ''}${m.voiceUrl ? '<span class="small" style="font-weight:600">🎙️ Voice note on this reference:</span>' + voice : ''}${esc(m.desc || '')}<small>${esc(mediaWho(m, o))} · ${esc(fmtWhen(m.at))}${m.stage ? ' · ' + esc(STAGE_SHORT[m.stage] || m.stage) : ''}</small><span class="row" style="gap:4px;margin:4px 0 0;flex-wrap:wrap">${dl}${del}</span></div>`;
+    if (m.kind === 'image') return `<div class="gi ${m.voiceUrl ? 'wide' : ''}"><img src="${esc(m.url)}" alt="" loading="lazy" data-act="zoom" data-src="${esc(m.url)}" data-cap="${esc(m.desc || '')}" data-name="${esc(mediaName(m, o, i + 1, 'image', m.path))}" ${m.voiceUrl ? 'style="aspect-ratio:4/3"' : ''}>${cap}</div>`;
     if (m.kind === 'video') return `<div class="gi wide"><video id="v-${esc(m.id)}" src="${esc(m.url)}" controls playsinline preload="metadata"></video>${cap}</div>`;
     return `<div class="gi wide" style="padding:0 9px"><audio id="a-${esc(m.id)}" src="${esc(m.url)}" controls preload="none"></audio>${cap.replace('class="cap"', 'class="cap" style="padding:6px 0 8px"')}</div>`;
   }).join('') + `</div>`;
+}
+/* ---------- keeping an attachment on the phone (owner, 23 Dec 2026: "the factory cannot download the photos / videos / CAD") ----------
+   Android app: the phone's download manager (Downloads › Deeva Orders); an older app opens it in the phone's browser.
+   iPhone / Android browser: fetched, then a "Ready to save" sheet whose button opens the Share sheet inside the tap
+   (Save Image / Save Video / Save to Files); computer: normal download. */
+const MEDIA_EXT = {image: 'jpg', video: 'mp4', audio: 'm4a'};
+function mediaName(m, o, n, kind, path){
+  const ext = ((/\.([a-z0-9]{2,5})$/i.exec(path || '') || [])[1] || MEDIA_EXT[kind] || 'bin').toLowerCase();
+  const what = kind === 'image' ? (m.stage === 'cad' || m.stage === 'cad_approval' ? 'CAD' : 'Photo') : kind === 'video' ? 'Video' : 'Voice-note';
+  return ((o && o.no) || 'Deeva') + '-' + what + '-' + n + '.' + ext;
+}
+const mediaDlBtn = (url, name, label) => url ? `<button class="btn ghost sm" type="button" data-act="media-dl" data-url="${esc(url)}" data-name="${esc(name)}">${label || '⬇️ Download'}</button>` : '';
+async function mediaDownload(url, name){
+  if (!url) return;
+  const app = window.DeevaApp;
+  if (app && app.downloadUrl) { try { app.downloadUrl(url, name, ''); toast('Downloading to Downloads › Deeva Orders — see the notification.'); return; } catch (e) {} }
+  if (app) {   /* an Android app from before 23 Dec 2026: the phone's browser saves it */
+    const a = document.createElement('a'); a.href = url; document.body.appendChild(a); a.click(); a.remove();
+    return toast('Opened in the browser — tap ⋮ › Download, or press and hold the photo › Download image.');
+  }
+  toast('Preparing the download…');
+  let blob;
+  try { const r = await fetch(url, {mode: 'cors'}); if (!r.ok) throw new Error('HTTP ' + r.status); blob = await r.blob(); }
+  catch (e) { window.open(url, '_blank', 'noopener'); $$('#toasts .toast').forEach(t => { if (/^Preparing/.test(t.textContent)) t.remove(); }); return toast('Opened in a new tab — use Save / Download there (or press and hold the photo).'); }
+  fileReady(blob, name);
+}
+function fileReady(blob, name){
+  const type = blob.type || 'application/octet-stream';
+  const file = new File([blob], name, {type});
+  if (S.pdfReady && S.pdfReady.url) setTimeout(((u) => () => URL.revokeObjectURL(u))(S.pdfReady.url), 120000);
+  const url = URL.createObjectURL(blob);
+  S.pdfReady = {file, url, name, text: '', toWhatsApp: false};
+  const share = canShareFile(file);
+  $$('#toasts .toast').forEach(t => { if (/^Preparing/.test(t.textContent)) t.remove(); });
+  if (!IOS && !share) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); return toast('Downloaded: ' + name); }
+  const img = /^image\//.test(type), vid = /^video\//.test(type);
+  const size = blob.size > 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB';
+  openSheet((img ? '🖼️ Photo' : vid ? '🎥 Video' : '📎 File') + ' ready', `<p class="small muted" style="margin:-6px 0 12px">${esc(name)} · ${size}</p>
+    ${share ? `<button class="btn primary big" data-act="pdf-share">📥 Save or share</button>
+    <p class="small muted" style="margin:8px 0 14px">${IOS ? (img ? 'In the list, tap “Save Image” to keep it in Photos, or “Save to Files”.' : vid ? 'In the list, tap “Save Video” to keep it in Photos, or “Save to Files”.' : 'In the list, tap “Save to Files”.') : 'Choose where to save or send it.'}</p>` : ''}
+    <div class="btns"><a class="btn ${share ? '' : 'primary'}" href="${url}" download="${esc(name)}" data-act="pdf-dl">⬇️ Download</a><a class="btn" href="${url}" target="_blank" rel="noopener">👁️ Open</a></div>`, {pdf: true});
 }
 function stepsHtml(o){
   const cur = o.status === 'factory' ? stageIdx(o.stage) : (['dispatched','received','delivered'].includes(o.status) ? STAGES.length - 1 : -1);
@@ -2329,7 +2372,7 @@ function pdfShareTap(){
   if (r.toWhatsApp && r.text) data.text = r.text;
   let p;
   try { p = navigator.share(data); } catch (e) { return toast('Sharing is not available here — please use Download or Open the PDF.', 'bad'); }
-  p.then(() => { toast(r.toWhatsApp ? 'Done.' : 'PDF saved / shared.'); if (S.sheet && S.sheet.pdf && !r.toWhatsApp) closeSheet(); },
+  p.then(() => { toast(r.toWhatsApp ? 'Done.' : (r.file.type === 'application/pdf' ? 'PDF saved / shared.' : 'Saved / shared.')); if (S.sheet && S.sheet.pdf && !r.toWhatsApp) closeSheet(); },
     e => { if (!e || e.name !== 'AbortError') toast('Could not open Share (' + ((e && e.message) || 'blocked') + ') — please use Download or Open the PDF.', 'bad'); });
 }
 /* keep a PDF on this phone: the Android app saves it to Downloads › Deeva Orders; iPhone / browsers: see pdfReady() */
@@ -4555,9 +4598,10 @@ document.addEventListener('click', e => {
     case 'pdf-share': pdfShareTap(); break;
     case 'pdf-dl': if (IOS) toast('If nothing happens, use “Save or share the PDF” or “Open the PDF”.'); break;
     case 'sheet-bg': if (e.target === t) closeSheet(); break;
+    case 'media-dl': e.preventDefault(); e.stopPropagation(); mediaDownload(t.dataset.url, t.dataset.name); break;
     case 'zoom': {
       const lb = document.createElement('div'); lb.className = 'lightbox';
-      lb.innerHTML = `<div><img src="${esc(t.dataset.src)}" alt="">${t.dataset.cap ? `<p>${esc(t.dataset.cap)}</p>` : ''}</div><button aria-label="Close">✕</button>`;
+      lb.innerHTML = `<div><img src="${esc(t.dataset.src)}" alt="">${t.dataset.cap ? `<p>${esc(t.dataset.cap)}</p>` : ''}${t.dataset.name ? `<p>${mediaDlBtn(t.dataset.src, t.dataset.name).replace('btn ghost sm', 'btn sm')}</p>` : ''}</div><button aria-label="Close">✕</button>`;
       lb.addEventListener('click', () => lb.remove()); document.body.appendChild(lb); break;
     }
     case 'mic': e.preventDefault(); micStart(t.dataset.for, t); break;

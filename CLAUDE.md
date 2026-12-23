@@ -281,6 +281,18 @@ letter's case flipped (for logins made before the fix).
 Maps (not arrays) for media/payments/log so concurrent writers never overwrite each other; the adapter flattens nested
 objects into dot paths on `update`. Media are soft-deleted (`deleted: true`).
 
+**Downloading attachments (owner, 23 Dec 2026: "the factory cannot download photos / videos / CAD"):** every photo,
+video and voice note in an order gallery (and the enlarged photo) has "⬇️ Download" for everyone who can see it
+(`mediaDlBtn()` → `mediaDownload()`; names like `DD-2612-004-Photo-2.jpg`, `…-CAD-1.jpg` for CAD-stage photos).
+Android app (from the release after 23 Dec 2026): bridge `DeevaApp.downloadUrl(url, name, mime)` → the phone's
+DownloadManager → Downloads › Deeva Orders (also used by the WebView download listener); an older app opens the file in
+the phone's browser. Browsers: `fetch()` → `fileReady()` — iPhone / Android browser get the "Photo / Video ready" sheet
+whose button opens the Share sheet inside the tap (Save Image / Save Video / Save to Files), computers download. The
+fetch needs CORS on the Storage bucket: `storage-cors.json` (origin https://deevadiamonds.github.io, GET/HEAD), applied
+by firebase.yml ("Downloads" annotation). Without it the app falls back to opening the file in a new tab.
+Attachments are photos, videos and voice notes only (storage rules: image / video / audio) — CAD *files* (.stl, .3dm,
+PDF) cannot be attached yet; CAD is shared as photos.
+
 Storage: `shine/{pid}/…` (Shine Plan payment proofs; staff only, image / PDF < 30 MB), `orders/{orderId}/{mediaId}.{ext}` (any active user reads; image/video/audio < 300 MB) and
 `private/{orderId}/signature-*.png` (staff only). Images are compressed in the browser (max 1800 px, JPEG 0.84).
 

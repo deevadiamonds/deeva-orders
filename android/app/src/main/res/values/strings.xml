@@ -10,4 +10,5 @@
     <string name="pdf_saved">PDF saved:</string>
     <string name="pdf_saved_downloads">Saved in Downloads › Deeva Orders:</string>
     <string name="pdf_failed">The PDF could not be saved</string>
+    <string name="download_started">Downloading to Downloads › Deeva Orders…</string>
 </resources>

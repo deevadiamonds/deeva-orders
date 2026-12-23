@@ -2,6 +2,7 @@ package com.deeva.orders;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -23,6 +24,7 @@ import android.util.Base64;
 import android.provider.MediaStore;
 import android.speech.RecognizerIntent;
 import android.webkit.JavascriptInterface;
+import android.webkit.URLUtil;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -115,7 +117,10 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        web.setDownloadListener((url, ua, cd, mime, len) -> openExternal(Uri.parse(url)));
+        web.setDownloadListener((url, ua, cd, mime, len) -> {
+            if (url != null && url.startsWith("https://")) downloadFile(url, URLUtil.guessFileName(url, cd, mime), mime);
+            else openExternal(Uri.parse(url));
+        });
 
         createChannel();
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -174,6 +179,29 @@ public class MainActivity extends Activity {
             return ni != null && ni.isConnected();
         } catch (Exception e) {
             return true;
+        }
+    }
+
+    /* photos / videos / voice notes of an order → Downloads › Deeva Orders through the phone's download manager
+       (owner, 23 Dec 2026: the factory could not download attachments). Anything that fails opens in the browser. */
+    private void downloadFile(String url, String name, String mime) {
+        try {
+            Uri u = Uri.parse(url);
+            if (!"https".equals(u.getScheme())) throw new Exception("not https");
+            String safe = (name == null || name.isEmpty() ? "Deeva-file" : name).replaceAll("[^A-Za-z0-9._-]", "_");
+            DownloadManager.Request r = new DownloadManager.Request(u);
+            r.setTitle(safe);
+            r.setDescription(getString(R.string.app_name));
+            if (mime != null && !mime.isEmpty()) r.setMimeType(mime);
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            if (Build.VERSION.SDK_INT >= 29) r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Deeva Orders/" + safe);
+            else r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, safe);
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm == null) throw new Exception("no download manager");
+            dm.enqueue(r);
+            Toast.makeText(this, R.string.download_started, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            openExternal(Uri.parse(url));
         }
     }
 
@@ -485,6 +513,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void sharePdf(final String b64, final String name, final String text) {
             runOnUiThread(() -> savePdfAndShare(b64, name, text));
+        }
+
+        @JavascriptInterface
+        public void downloadUrl(final String url, final String name, final String mime) {
+            runOnUiThread(() -> downloadFile(url, name, mime));
         }
 
         @JavascriptInterface
