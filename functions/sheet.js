@@ -168,13 +168,15 @@ async function append(id, tabs, tab, row) {
   const m = /![A-Z]+(\d+)/.exec((r.updates && r.updates.updatedRange) || '');
   if (m) await rowHeights(id, tabs.ids.get(tab), +m[1] - 1, +m[1]);
 }
-async function upsertAll(id, tabs, no, row) {
-  const col = await api('GET', API + id + '/values/' + q(T_ALL) + '!B:B');
-  const i = ((col.values || []).findIndex(v => v[0] === no));
+async function upsertAll(id, tabs, no, row) { return upsertRow(id, tabs, T_ALL, 'B', no, row); }
+/* replace the row whose order no. (in column `col`) matches, else add it */
+async function upsertRow(id, tabs, tab, col, no, row) {
+  const c = await api('GET', API + id + '/values/' + q(tab) + '!' + col + ':' + col);
+  const i = ((c.values || []).findIndex(v => v[0] === no));
   if (i > 0) {
-    await api('PUT', API + id + '/values/' + q(T_ALL) + '!A' + (i + 1) + '?valueInputOption=USER_ENTERED', { values: [row] });
-    await rowHeights(id, tabs.ids.get(T_ALL), i, i + 1);
-  } else await append(id, tabs, T_ALL, row);
+    await api('PUT', API + id + '/values/' + q(tab) + '!A' + (i + 1) + '?valueInputOption=USER_ENTERED', { values: [row] });
+    await rowHeights(id, tabs.ids.get(tab), i, i + 1);
+  } else await append(id, tabs, tab, row);
 }
 
 /* ---------- reading an order ---------- */
@@ -210,6 +212,7 @@ async function onOrder(db, id, o, event, appUrl) {
     const { p, bill } = await load(db, id, o);
     if (event === 'placed') await append(c.id, tabs, T_PLACED, placedRow(id, o, p, appUrl));
     if (event === 'dispatched') await append(c.id, tabs, T_DISP, dispatchedRow(id, o, p, bill, appUrl));
+    if (event === 'slip') await upsertRow(c.id, tabs, T_DISP, 'A', o.no, dispatchedRow(id, o, p, bill, appUrl));   /* corrected dispatch slip */
     await upsertAll(c.id, tabs, o.no, allRow(id, o, p, bill, appUrl));
     await mark(db, true, 'Updated ' + o.no + (event === 'placed' ? ' (placed)' : event === 'dispatched' ? ' (dispatched)' : ''));
   } catch (e) {

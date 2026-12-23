@@ -132,6 +132,8 @@ service cloud.firestore {
         && o.status in ['factory', 'dispatched']
         && k.hasOnly(['stage', 'stageAt', 'log', 'media', 'updatedAt', 'updatedBy', 'dispatch', 'status', 'factoryAck', 'factoryAckAt'])
         && (n.status == o.status || (o.status == 'factory' && n.status == 'dispatched'))
+        // a dispatched piece: the factory may only correct its slip (time punch, status and stage stay) — until the store receives it
+        && (o.status != 'dispatched' || (n.stage == o.stage && n.get('dispatch', {}).get('at', 0) == o.get('dispatch', {}).get('at', 0)))
         && n.stage in ['new', 'received', 'cad', 'cad_approval', 'casting', 'filing', 'setting', 'polish', 'qc', 'ready', 'dispatched']
         && (n.stage == o.stage || cadOk || n.stage in ['new', 'received', 'cad', 'cad_approval']);
     }
@@ -153,10 +155,15 @@ service cloud.firestore {
       allow delete: if isOwner();
 
       // factory's own bill for this order (gold fine / money, diamond amounts, labour, total) — admin, sub admin and the factory; never the store
+      // the factory writes it at dispatch and may correct it until the store marks the piece received (owner, 23 Dec 2026)
       match /factory/{doc} {
-        allow read, create, update: if isAdmin()
+        allow read: if isAdmin()
           || (isFactory() && get(/databases/$(database)/documents/orders/$(id)).data.factoryVisible == true
               && get(/databases/$(database)/documents/orders/$(id)).data.get('factoryId', '') == myFactory());
+        allow create, update: if isAdmin()
+          || (isFactory() && get(/databases/$(database)/documents/orders/$(id)).data.factoryVisible == true
+              && get(/databases/$(database)/documents/orders/$(id)).data.get('factoryId', '') == myFactory()
+              && get(/databases/$(database)/documents/orders/$(id)).data.status in ['factory', 'dispatched']);
         allow delete: if isOwner();
       }
 

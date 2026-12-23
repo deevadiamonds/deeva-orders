@@ -428,11 +428,52 @@ async def main():
         t = await text(); assert 'Dispatch Slip' in t and 'Factory total' in t
         await shot('06-factory-slip')
         print('ok  factory dispatch slip: actual ct / pcs / certified / hallmark, net auto, fine 59% = 2.051 g, factory total ₹14,848.4')
+        # ---- the factory corrects its slip before the store receives the piece (owner, 23 Dec 2026)
+        at0 = (await order_doc())['dispatch']['at']
+        await pg.click('#stickbar [data-act="slip-edit"]')
+        await pg.wait_for_selector('#dp-gross')
+        for sel, val in [('#dp-gross', '3.62'), ('#dp-net', '3.476'), ('#dp-d1-ct', '0.42'), ('#dp-d1-certno', 'IGI123'), ('#dp-d1-rate', '21000'), ('#dp-d2-size', '−2'), ('#dp-d2p2-size', '+6'),
+                         ('#dp-d2p2-ct', '0.04'), ('#dp-d2p2-rate', '12500'), ('#dp-g1-amt', '1200'), ('#dp-touch', '59'), ('#dp-lrate', '900'), ('#dp-other', '300'), ('#dp-ref', 'DTDC 123'), ('#dp-huid', 'AB1234')]:
+            assert await pg.input_value(sel) == val, (sel, await pg.input_value(sel))
+        assert await pg.input_value('#dp-d2p2-shape') == 'Pear' and await pg.input_value('#dp-d2p2-color') == 'G-H'
+        for sel in ['#dp-d1-cert [data-v="yes"]', '#dp-d2-cert [data-v="no"]', '#dp-hm [data-v="yes"]', '#dp-gm [data-v="fine"]', '#dp-mode [data-v="Courier"]']:
+            assert 'on' in (await pg.get_attribute(sel, 'class')).split(), sel
+        assert '₹14,848.4' in await pg.inner_text('#dp-sum')
+        await pg.fill('#dp-gross', '3.65'); await pg.fill('#dp-d1-certno', 'IGI124'); await pg.fill('#dp-lrate', '950')
+        await pg.click('[data-act="dispatch-do"]')
+        await pg.wait_for_selector('#sheet [data-act="fpdf"]')
+        st = await order_doc(); a = st['dispatch']['actual']
+        assert a['grossWt'] == 3.65 and a['netWt'] == 3.506 and a['dias'][0]['certNo'] == 'IGI124' and len(a['dias'][1]['parts']) == 2, a
+        assert st['dispatch']['at'] == at0 and st['dispatch'].get('edited') and st['status'] == 'dispatched' and st['stage'] == 'dispatched', st['dispatch']
+        lg = [x['text'] for x in st['log'].values() if x['type'] == 'slip_edit']
+        assert len(lg) == 1 and 'Gross weight: 3.620 g → 3.650 g' in lg[0] and 'Net gold: 3.476 g → 3.506 g' in lg[0] and 'IGI123 → Yes · IGI124' in lg[0], lg
+        assert '₹' not in lg[0] and '950' not in lg[0], 'the order history (seen by the store) never shows factory money'
+        bill = await pg.evaluate("Object.entries(__fake.store).find(([k]) => k.endsWith('/factory/bill'))[1]")
+        assert bill['labourRate'] == 950 and len(bill['history']) == 1 and bill['history'][0]['total'] == 14848.4 and bill['total'] != 14848.4, bill
+        await pg.click('#sheet [data-act="sheet-close"]')
+        t = await text(); assert 'corrected' in t and 'Earlier total' in t and 'IGI124' in t, 'slip shows the correction'
+        # a second correction (back to the first numbers, which the later steps use)
+        await pg.click('#stickbar [data-act="slip-edit"]')
+        await pg.wait_for_selector('#dp-gross')
+        assert await pg.input_value('#dp-gross') == '3.65' and await pg.input_value('#dp-lrate') == '950'
+        await pg.fill('#dp-gross', '3.62'); await pg.fill('#dp-d1-certno', 'IGI123'); await pg.fill('#dp-lrate', '900')
+        await pg.click('[data-act="dispatch-do"]')
+        await pg.wait_for_selector('#sheet [data-act="fpdf"]')
+        await pg.click('#sheet [data-act="sheet-close"]')
+        st = await order_doc(); a = st['dispatch']['actual']
+        bill = await pg.evaluate("Object.entries(__fake.store).find(([k]) => k.endsWith('/factory/bill'))[1]")
+        assert a['grossWt'] == 3.62 and a['netWt'] == 3.476 and a['dias'][0]['certNo'] == 'IGI123' and bill['total'] == 14848.4 and len(bill['history']) == 2, (a, bill)
+        await pg.click('#stickbar [data-act="slip-edit"]'); await pg.wait_for_selector('#dp-gross')
+        await pg.click('[data-act="dispatch-do"]')
+        await pg.wait_for_function("document.querySelector('#toasts').innerText.includes('Nothing has been changed')")
+        await pg.click('#sheet [data-act="sheet-close"]')
+        print('ok  factory corrects its dispatch slip (prefilled: weights, sizes, rates, certificates, hallmark, bill); time punch kept; history without money; earlier bill total kept')
         await logout()
         await login('owner@gmail.com', 'owner123')
         await pg.click('.ocard')
         await pg.wait_for_function("document.body.innerText.includes('Factory total')")
         t = await text(); assert '0.42 ct / 1 pc' in t and '✓ Yes · IGI123' in t and '✓ Yes · AB1234' in t, t
+        assert await pg.eval_on_selector_all('[data-act="slip-edit"]', 'l => l.length') >= 1, 'Admin may correct the slip until it is received'
         print('ok  admin sees ordered vs actual + factory bill')
         await logout()
 
@@ -443,6 +484,8 @@ async def main():
         t = await text()
         for secret in ['Raju', '9000000003', 'Factory bill', '14,848', 'KK Diamonds', 'Vermil']:
             assert secret not in t, 'store can see ' + secret
+        assert await pg.eval_on_selector_all('[data-act="slip-edit"]', 'l => l.length') == 0, 'the store cannot edit the dispatch slip'
+        assert 'Earlier total' not in t, 'store must not see earlier factory totals'
         print('ok  store sees no factory person and no factory bill')
         assert '0.42 ct / 1 pc' in t and 'Factory total' not in t and '14,848' not in t and 'Fine gold' not in t, 'store must not see factory money'
         print('ok  store sees actual weights / carats / hallmark but not the factory bill')
@@ -504,6 +547,14 @@ async def main():
         await pg.wait_for_function("document.querySelector('.dhead').innerText.includes('Delivered')")
         await shot('07-order-store-delivered')
         print('ok  delivered')
+        await logout()
+        await login('factory', 'factory1')
+        did = await pg.evaluate("Object.keys(__fake.store).filter(k => /^orders\\/[^/]+$/.test(k)).find(k => ((__fake.store[k].dispatch || {}).actual || {}).huid === 'AB1234').split('/')[1]")
+        await pg.evaluate("(id) => location.hash = '#/o/' + id", did)
+        await pg.wait_for_function("document.querySelector('#view').innerText.includes('Dispatch Slip')")
+        assert await pg.eval_on_selector_all('[data-act="slip-edit"]', 'l => l.length') == 0, 'no slip edit after the store received it'
+        assert 'can no longer be changed' in await text()
+        print('ok  once the store has received the piece, the factory can no longer change the slip')
         await logout()
 
         # ---- 10. admin dashboard

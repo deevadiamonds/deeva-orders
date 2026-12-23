@@ -191,6 +191,18 @@ Default touch by purity: `TOUCH` (14KT 58.5 …), editable. Final bill (`sheetFi
 client's own rates (diamond ₹/ct, making, booked gold rate). Extra diamonds come into the final bill as `calc.dct5..8` + `dtype5..8`
 with a client rate `d5Rate..d8Rate` (0 = no charge); `calcValues()` adds them to the stones and the diamond total.
 
+**Correcting the slip (owner's rule, 23 Dec 2026):** while `status == 'dispatched'` the factory (and Admin / Sub Admin)
+get "✏️ Edit dispatch slip" (`canEditSlip()`, slip card + sticky bar → `openSlipEdit()` → `sheetDispatch(id, true)`, the
+form prefilled from `dispatch.actual` + the bill by `dpPrefill()`; save = `saveSlipEdit()`). The dispatch time punch, status
+and stage stay; `dispatch.edited/editedBy/editedByName` are set and the order history gets a `slip_edit` entry with what
+changed (`slipDiff()` — weights, carats, sizes, certificates, hallmark, shipping, never money: the store reads that log).
+A changed bill keeps its earlier totals in `bill.history[]` (shown as "Earlier total" to factory / Admin only). Once the
+store marks the piece received the slip is locked ("can no longer be changed"); only the main Admin's "Undo received"
+reopens it. Rules: factory update of a dispatched order may not change `stage` or `dispatch.at`; factory writes to
+`factory/bill` only while the order is `factory` or `dispatched`. Functions: `orderUpdated` → "✏️ Dispatch slip corrected"
+to Admin / Sub Admin + store (and the factory when the office corrected it) + refreshes the Sheet rows (`slip` event also
+rewrites the order's row in "Dispatched"); `factoryBillUpdated` refreshes the Sheet when only the bill changed.
+
 Factory bill PDF = **"Dispatch slip & bill"** (owner's word, 1 Dec 2026; heading "DISPATCH SLIP · FACTORY BILL", file
 `Dispatch-Slip-Bill-<order no>.pdf`): `factoryBillHtml()` + `makeFactoryPdf()` — offered right after dispatch and on the slip
 ("📄 Dispatch slip & bill — PDF", factory + Admin / Sub Admin): order no., bill to Deeva Diamonds — store + address, item, actual weights, hallmark,

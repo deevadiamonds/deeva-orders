@@ -124,6 +124,13 @@ exports.sheetSetup = onDocumentWritten({ document: 'config/sheet', timeoutSecond
   await sheet.rebuild(db, APP_URL).catch(e => logger.warn('sheet rebuild', { err: e.message }));
 });
 
+/* a corrected factory bill (dispatch slip edit) refreshes the order's rows in the Google Sheet */
+exports.factoryBillUpdated = onDocumentUpdated('orders/{orderId}/factory/{doc}', async (event) => {
+  const id = event.params.orderId;
+  const snap = await db.doc('orders/' + id).get();
+  if (snap.exists && snap.data().dispatch) await toSheet(id, snap.data(), 'slip');
+});
+
 exports.orderUpdated = onDocumentUpdated('orders/{orderId}', async (event) => {
   const b = event.data && event.data.before.data();
   const a = event.data && event.data.after.data();
@@ -145,6 +152,15 @@ exports.orderUpdated = onDocumentUpdated('orders/{orderId}', async (event) => {
     if (a.status === 'dispatched') return notify({ roles: ['admin', 'subadmin'], storeId: store }, by, '🚚 Dispatched · ' + no, itemLine(a) + ' — dispatched by the factory', id);
     if (a.status === 'delivered') return notify({ roles: ['admin', 'subadmin'] }, by, '🎁 Delivered · ' + no, itemLine(a), id);
     if (a.status === 'received') return;
+  }
+  /* the dispatch slip was corrected (factory or Admin) before the store received it — owner, 23 Dec 2026 */
+  if (a.dispatch && a.dispatch.edited && a.dispatch.edited !== (b.dispatch || {}).edited) {
+    await toSheet(id, a, 'slip');
+    const l = newLogs.find(x => x.type === 'slip_edit');
+    const body = short(((l && l.text) || '').replace(/^Dispatch slip corrected:?\n?/, '') || 'Please check the slip before receiving the piece', 220);
+    await notify({ roles: ['admin', 'subadmin'], storeId: store }, by, '✏️ Dispatch slip corrected · ' + no, body, id);
+    if (l && l.role !== 'factory') await notify({ roles: ['factory'], factoryId: a.factoryId }, by, '✏️ Dispatch slip corrected · ' + no, body, id);
+    return;
   }
   if (b.stage !== a.stage) {
     if (a.stage === 'cad_approval') return notify({ roles: ['admin', 'subadmin'], storeId: store }, by, 'CAD approval required · ' + no, 'The factory has shared the CAD — please review and approve', id);

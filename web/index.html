@@ -1279,7 +1279,7 @@ function stepsHtml(o){
     return `<li class="${cls}"><span class="d">${i < cur || (i === cur && s[0] === 'dispatched') ? '✓' : (i === cur ? '●' : '')}</span>${esc(s[1])}${at && i <= cur ? `<small>${esc(fmtWhen(at))}</small>` : ''}</li>`;
   }).join('') + `</ul>`;
 }
-const LOGICON = {schedule:'📅', created:'📝', edited:'✏️', query:'❓', reply:'💬', approved:'✅', stage:'🔧', note:'🗒️', cad_ok:'👍', cad_change:'↩️', factory_seen:'👀', dispatched:'🚚', received:'🏬', delivered:'🎁', cancelled:'✖️', reopened:'↺', payment:'💰', price:'₹', media:'📎'};
+const LOGICON = {schedule:'📅', created:'📝', edited:'✏️', query:'❓', reply:'💬', approved:'✅', stage:'🔧', note:'🗒️', cad_ok:'👍', cad_change:'↩️', factory_seen:'👀', dispatched:'🚚', received:'🏬', delivered:'🎁', cancelled:'✖️', reopened:'↺', slip_edit:'✏️', payment:'💰', price:'₹', media:'📎'};
 function timelineHtml(o, p){
   let items = Object.entries(o.log || {}).map(([k, x]) => Object.assign({k}, x)).concat(Object.entries((p && p.log) || {}).map(([k, x]) => Object.assign({k, priv: true}, x))).filter(x => !x.deleted);
   if (isFactory()) items = items.filter(x => !['query','reply','created','price','payment'].includes(x.type) && (!o.approvedAt || x.at >= o.approvedAt) && !(x.fid && x.fid !== myFactory()));
@@ -1375,7 +1375,7 @@ function slipBlock(o, bill){
   const est = isFactory() ? null : (getPriv(S.route.id) || {}).price;
   const estC = est && est.calc ? calcValues(est.calc, s) : null;
   const tr = (l, ord, act, diff) => `<tr><td>${l}</td><td>${ord}</td><td style="${diff ? 'color:var(--warn);font-weight:700' : 'font-weight:600'}">${act}</td></tr>`;
-  let h = `<div class="card"><h3>📋 Dispatch Slip <span class="tag muted small">${esc(fmtWhen(d.at))}</span></h3><div class="scroll-x"><table class="tbl"><tr><th></th><th>As ordered</th><th>Actual</th></tr>`;
+  let h = `<div class="card"><h3>📋 Dispatch Slip <span class="tag muted small">${esc(fmtWhen(d.at))}</span>${d.edited ? ` <span class="tag small" style="color:var(--warn)">✏️ corrected ${esc(fmtWhen(d.edited))}</span>` : ''}</h3><div class="scroll-x"><table class="tbl"><tr><th></th><th>As ordered</th><th>Actual</th></tr>`;
   const oG = estC && estC.gross ? estC.gross : num(s.grossWt), oN = estC && estC.gross ? estC.net : num(s.netWt);
   h += tr('Gross weight', oG ? fmtG(oG) : '—', fmtG(a.grossWt), oG && Math.abs(oG - a.grossWt) > 0.0005);
   h += tr('<b>Net gold</b>', oN ? fmtG(oN) : '—', '<b>' + fmtG(a.netWt) + '</b>', oN && Math.abs(oN - a.netWt) > 0.0005);
@@ -1400,9 +1400,12 @@ function slipBlock(o, bill){
     if (bill.labour) b += row('Labour — ' + fmtG(bill.netWt) + ' × ' + money(bill.labourRate), money2(bill.labour));
     if (bill.other) b += row('Other', money2(bill.other));
     b += row('<b>Factory total</b>', '<b>' + money2(bill.total) + '</b>' + (bill.goldMode === 'fine' ? ' <small>+ fine ' + fmtG(bill.fine) + '</small>' : ''), 'net');
+    (bill.history || []).forEach(x => { b += `<div class="wr small muted"><span>Earlier total (${esc(fmtWhen(x.at))})</span><span><s>${money2(x.total)}</s>${x.goldMode === 'fine' && x.fine ? ' <small>+ fine ' + fmtG(x.fine) + '</small>' : ''}</span></div>`; });
     h += `<div class="lbl" style="margin-top:12px">🔒 Factory bill ${isFactory() ? '' : '<span class="small muted" style="font-weight:400">(Admin / Sub Admin only)</span>'}</div><div class="wbox" style="margin:0">${b}</div>
       <button class="btn sm" data-act="fpdf" style="margin-top:10px">📄 Dispatch slip & bill — PDF</button>`;
   }
+  if (canEditSlip(o)) h += `<div style="margin-top:12px"><button class="btn sm" data-act="slip-edit">✏️ Edit dispatch slip</button><div class="hint" style="margin-top:4px">It can be corrected until the store marks the piece as received.</div></div>`;
+  else if ((isFactory() || isAdmin()) && ['received', 'delivered'].includes(o.status)) h += `<div class="hint" style="margin-top:10px">🔒 The store has received this piece, so the dispatch slip can no longer be changed.</div>`;
   return h + `</div>`;
 }
 function priceBlock(o, p){
@@ -1463,11 +1466,14 @@ function renderOrderBar(id, o){
     const blocked = o.stage === 'cad_approval';
     if (o.stage === 'ready') b = `<button class="btn gold" data-act="dispatch-open">🚚 Dispatch</button><button class="btn" data-act="stage-open">Stage</button>`;
     else if (o.stage !== 'new') b = `${next && !blocked ? `<button class="btn primary" data-act="stage-quick" data-k="${next[0]}">Next: ${esc(STAGE_SHORT[next[0]])}</button>` : ''}<button class="btn" data-act="stage-open">Stage / photo</button>`;
+  } else if (isFactory() && canEditSlip(o)) {
+    b = `<button class="btn" data-act="slip-edit">✏️ Edit dispatch slip</button>`;
   } else if (isAdmin()) {
     if (o.status === 'review') b = `<button class="btn primary" data-act="approve-open">✅ Approve</button><button class="btn" data-act="query-open">❓ Query</button><a class="btn" href="#/edit/${esc(id)}">✏️ Edit</a>`;
     else if (o.status === 'query') b = `<a class="btn" href="#/edit/${esc(id)}">✏️ Edit</a><button class="btn" data-act="approve-open">✅ Approve</button>`;
     else if (o.status === 'factory') b = `<a class="btn" href="#/edit/${esc(id)}">✏️ Edit</a><button class="btn" data-act="stage-open">Stage</button>${o.stage === 'ready' ? '<button class="btn gold" data-act="dispatch-open">🚚 Dispatch</button>' : ''}`;
-    else if (['dispatched','received'].includes(o.status)) b = `<button class="btn" data-act="pay-open">＋ Payment</button>`;
+    else if (o.status === 'dispatched') b = `<button class="btn" data-act="pay-open">＋ Payment</button>${canEditSlip(o) ? '<button class="btn" data-act="slip-edit">✏️ Edit slip</button>' : ''}`;
+    else if (o.status === 'received') b = `<button class="btn" data-act="pay-open">＋ Payment</button>`;
   } else if (isStore()) {
     if (['review','query'].includes(o.status)) b = `<a class="btn" href="#/edit/${esc(id)}">✏️ Edit details</a>${o.status === 'query' ? '<button class="btn primary" data-act="reply-open">💬 Reply</button>' : ''}`;
     else if (o.status === 'factory') b = `<button class="btn" data-act="note-open">＋ Note / Photo</button><button class="btn" data-act="pay-open">＋ Payment</button>`;
@@ -1668,46 +1674,78 @@ function dpPartHtml(key, d, removable){
     <div class="two">${dpInp(key + '-size', 'Size / sieve', d.size, 'e.g. −2, +6, 2 mm', 'inputmode="text" list="dp-sizes" autocomplete="off"')}${dpSel(key + '-shape', 'Shape', SHAPES, d.shape)}</div>
     <div class="two">${dpInp(key + '-ct', 'Carat (ct)', d.ct, '')}${dpInp(key + '-pcs', 'Pieces', d.pcs, '', 'inputmode="numeric"')}</div>
     <div class="two">${dpSel(key + '-color', 'Colour', D_COLORS, d.color)}${dpSel(key + '-clarity', 'Clarity', D_CLARITY, d.clarity)}</div>
-    <div class="two">${dpInp(key + '-rate', '₹ per carat', '', '')}${dpInp(key + '-amt', 'Amount ₹', '', '')}</div></div>`;
+    <div class="two">${dpInp(key + '-rate', '₹ per carat', d.rate || '', '')}${dpInp(key + '-amt', 'Amount ₹', d.amt || '', '', d.amtManual ? 'data-manual="1"' : '')}</div></div>`;
 }
 function dpGroupHtml(g){
-  const k = 'd' + g.n;
+  const k = 'd' + g.n, pre = g.pre;
   const head = g.extra
-    ? `<div class="row" style="margin:0;align-items:center"><div class="lbl grow" style="font-size:15px;margin:0">💎 ${esc(diaName(g.n))} <span class="small muted" style="font-weight:400">— not in the order</span></div><button type="button" class="mdel" style="position:static" data-act="dp-grp-del" data-g="${k}" aria-label="Remove this diamond">✕</button></div>${dpInp(k + '-type', 'Type / remark', '', 'e.g. Side, Cluster', 'inputmode="text"')}`
+    ? `<div class="row" style="margin:0;align-items:center"><div class="lbl grow" style="font-size:15px;margin:0">💎 ${esc(diaName(g.n))} <span class="small muted" style="font-weight:400">— not in the order</span></div><button type="button" class="mdel" style="position:static" data-act="dp-grp-del" data-g="${k}" aria-label="Remove this diamond">✕</button></div>${dpInp(k + '-type', 'Type / remark', pre ? g.type : '', 'e.g. Side, Cluster', 'inputmode="text"')}`
     : `<div class="lbl" style="font-size:15px">💎 ${esc(diaName(g.n, g.type))} <span class="small muted" style="font-weight:400">— order: ${esc(g.o.ct || '—')} ct${g.o.pcs ? ', ' + esc(g.o.pcs) + ' pcs' : ''}${g.o.shape ? ', ' + esc(g.o.shape) : ''}</span></div>`;
   return `<div class="dp-grp" id="dpg-${k}" style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px">${head}
-    <div id="dpg-${k}-parts">${dpPartHtml(k, g.extra ? {} : {ct: g.o.ct, pcs: g.o.pcs, shape: g.o.shape, color: g.o.color, clarity: g.o.clarity}, false)}</div>
+    <div id="dpg-${k}-parts">${pre ? g.parts.map((key, i) => dpPartHtml(key, pre.parts[i], i > 0)).join('') : dpPartHtml(k, g.extra ? {} : {ct: g.o.ct, pcs: g.o.pcs, shape: g.o.shape, color: g.o.color, clarity: g.o.clarity}, false)}</div>
     <button type="button" class="btn sm" data-act="dp-part-add" data-g="${k}" style="margin:2px 0 10px">＋ Add another size / rate</button>
-    <span class="lbl small">Certified?</span>${dpChips('dp-' + k + '-cert', [['yes', 'Yes — certified'], ['no', 'No']], g.extra || !/solitaire/i.test(g.type) ? 'no' : '')}${dpInp(k + '-certno', 'Certificate no. (if any)', '', 'IGI …', 'inputmode="text"')}</div>`;
+    <span class="lbl small">Certified?</span>${dpChips('dp-' + k + '-cert', [['yes', 'Yes — certified'], ['no', 'No']], pre ? pre.cert : (g.extra || !/solitaire/i.test(g.type) ? 'no' : ''))}${dpInp(k + '-certno', 'Certificate no. (if any)', pre ? pre.certNo : '', 'IGI …', 'inputmode="text"')}</div>`;
 }
-function sheetDispatch(id){
+/* the dispatch slip may be corrected by the factory (or Admin / Sub Admin) until the store marks the piece received (owner, 23 Dec 2026) */
+function canEditSlip(o){ return !!(o && o.status === 'dispatched' && o.dispatch && o.dispatch.actual && (isAdmin() || isFactory())); }
+async function openSlipEdit(id){
+  const o = getOrder(id);
+  if (!canEditSlip(o)) return toast('The store has already received this piece, so the dispatch slip can no longer be changed.', 'bad');
+  if (S.fbill[id] === undefined) { try { const r = await B.db.get('orders/' + id + '/factory/bill'); S.fbill[id] = r.exists ? r.data : null; } catch (e) { S.fbill[id] = null; } }
+  sheetDispatch(id, true);
+}
+/* what the existing slip + bill hold, in the shape the slip form uses */
+function dpPrefill(o, lines){
+  const d = o.dispatch || {}, a = d.actual || {}, bill = S.fbill[o.id] || {};
+  const bl = bill.lines || [];
+  const ratesFor = (kind, n) => bl.filter(l => l.kind === kind && l.n === n);
+  const part = (q, b) => Object.assign({}, q, b ? {rate: b.rate || '', amt: b.amt || '', amtManual: !!b.amt && Math.round(num(q.ct) * num(b.rate)) !== Math.round(num(b.amt))} : {});
+  const group = (x, l, extra) => {
+    const n = x ? x.n : l.n, k = 'd' + n, br = ratesFor('d', n);
+    const ps = x && x.parts && x.parts.length ? x.parts : (x ? [{ct: x.ct, pcs: x.pcs, shape: x.shape}] : [{ct: l.ct, pcs: l.pcs, shape: l.shape, color: l.color, clarity: l.clarity}]);
+    const keys = ps.map((q, i) => i ? k + 'p' + (i + 1) : k);
+    return {n, type: extra ? (x.type || '') : l.type, extra, o: extra ? {} : l, parts: keys, seq: keys.length,
+      pre: {parts: ps.map((q, i) => part(q, br[i])), cert: x ? x.cert || '' : '', certNo: x ? x.certNo || '' : ''}};
+  };
+  const dg = lines.filter(l => l.kind === 'd').map(l => group((a.dias || []).find(x => x.n === l.n && !x.extra && x.n <= 4), l, false))
+    .concat((a.dias || []).filter(x => x.extra || x.n > 4).map(x => group(x, null, true)));
+  const gems = {};
+  lines.filter(l => l.kind === 'g').forEach(l => { const x = (a.gems || []).find(y => y.n === l.n) || {}, b = ratesFor('g', l.n)[0]; gems[l.n] = part({ct: x.ct != null ? x.ct : l.ct, pcs: x.pcs != null ? x.pcs : l.pcs}, b); });
+  const stoneCt = (a.dias || []).reduce((t, x) => t + num(x.ct), 0) + (a.gems || []).reduce((t, x) => t + num(x.ct), 0);
+  return {dg, gems, gross: a.grossWt, net: a.netWt, netManual: Math.abs(Math.max(0, num(a.grossWt) - stoneCt * CT_TO_G) - num(a.netWt)) > 0.0005,
+    hallmark: a.hallmark || '', huid: a.huid || '', gm: bill.goldMode || '', touch: bill.touch, grate: bill.goldRate || '', lrate: bill.labourRate || '', other: bill.other || '',
+    mode: d.mode || 'Hand delivery', ref: d.ref || '', note: d.note || ''};
+}
+function sheetDispatch(id, edit){
   const o = getOrder(id), s = o.spec || {};
   const lines = dpLines(o);
   const inp = dpInp, chipRow = dpChips;
-  let h = `<p class="small muted" style="margin-top:-6px">Record what was actually made, even where it differs from the order. A diamond line may be split into several sizes, each with its own rate (e.g. a cluster in −2, +2 and +6), and diamonds that were not in the order can be added. The store sees the weights, carats, pieces, certification and hallmark; the amounts in ₹ are visible to the Admin only.</p>`;
+  const P = edit ? dpPrefill(Object.assign({id}, o), lines) : null, pv = (k, dflt) => P ? (P[k] == null ? '' : P[k]) : dflt;
+  let h = edit ? `<div class="alertbox" style="margin-top:-6px">✏️ You are correcting the dispatch slip. It can be changed until the store marks the piece as received; every change is recorded in the order history. The dispatch time stays as it was.</div>` : '';
+  h += `<p class="small muted" style="margin-top:${edit ? '8px' : '-6px'}">Record what was actually made, even where it differs from the order. A diamond line may be split into several sizes, each with its own rate (e.g. a cluster in −2, +2 and +6), and diamonds that were not in the order can be added. The store sees the weights, carats, pieces, certification and hallmark; the amounts in ₹ are visible to the Admin only.</p>`;
   h += `<datalist id="dp-sizes">${DP_SIZES.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
-  h += `<div class="lbl" style="font-size:15.5px">⚖️ Weight</div><div class="two">${inp('gross', 'Gross weight g (including stones)', '', '5.000')}${inp('net', 'Net gold weight g', '', 'Automatic')}</div><div class="hint" id="dp-net-hint" style="margin:-4px 0 10px">Net = gross − (all diamond + gemstone ct × 0.200 g). Change it if the weighed net differs.</div>`;
-  const dg = lines.filter(l => l.kind === 'd').map(l => ({n: l.n, type: l.type, extra: false, o: l, parts: ['d' + l.n], seq: 1}));
+  h += `<div class="lbl" style="font-size:15.5px">⚖️ Weight</div><div class="two">${inp('gross', 'Gross weight g (including stones)', pv('gross', ''), '5.000')}${inp('net', 'Net gold weight g', pv('net', ''), 'Automatic')}</div><div class="hint" id="dp-net-hint" style="margin:-4px 0 10px">Net = gross − (all diamond + gemstone ct × 0.200 g). Change it if the weighed net differs.</div>`;
+  const dg = P ? P.dg : lines.filter(l => l.kind === 'd').map(l => ({n: l.n, type: l.type, extra: false, o: l, parts: ['d' + l.n], seq: 1}));
   dg.forEach(g => { h += dpGroupHtml(g); });
   h += `<div id="dp-extra-anchor"></div><button type="button" class="btn sm" data-act="dp-extra-add" style="margin:6px 0 4px">＋ Add a diamond that is not in the order</button>`;
   lines.filter(l => l.kind === 'g').forEach(l => {
-    const key = l.kind + l.n;
+    const key = l.kind + l.n, gp = P ? P.gems[l.n] || {} : null;
     h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15px">🔴 ${esc('Gemstone ' + l.n + ' · ' + l.type)} <span class="small muted" style="font-weight:400">— order: ${esc(l.ct || '—')} ct${l.pcs ? ', ' + esc(l.pcs) + ' pcs' : ''}</span></div>
-      <div class="two">${inp(key + '-ct', 'Actual carat (ct)', l.ct, '')}${inp(key + '-pcs', 'Pieces', l.pcs, '', 'inputmode="numeric"')}</div>
-      <div class="two">${inp(key + '-rate', '₹ per carat', '', '')}${inp(key + '-amt', 'Amount ₹', '', '')}</div></div>`;
+      <div class="two">${inp(key + '-ct', 'Actual carat (ct)', gp ? gp.ct : l.ct, '')}${inp(key + '-pcs', 'Pieces', gp ? gp.pcs : l.pcs, '', 'inputmode="numeric"')}</div>
+      <div class="two">${inp(key + '-rate', '₹ per carat', gp ? gp.rate : '', '')}${inp(key + '-amt', 'Amount ₹', gp ? gp.amt : '', '', gp && gp.amtManual ? 'data-manual="1"' : '')}</div></div>`;
   });
-  h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15.5px">🏷️ Hallmark</div>${chipRow('dp-hm', [['yes', 'Yes — hallmarked'], ['no', 'No']], '')}${inp('huid', 'HUID (if any)', '', '', 'inputmode="text"')}</div>`;
-  h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15.5px">🪙 Gold settlement</div>${chipRow('dp-gm', [['fine', 'In fine gold'], ['money', 'In money (₹)']], '')}
-    <div id="dp-fine-box" hidden><div class="two">${inp('touch', 'Fine % (touch) — ' + esc(s.purity || ''), TOUCH[s.purity] || '', '58.5')}<div></div></div></div>
-    <div id="dp-money-box" hidden><div class="two">${inp('grate', 'Gold rate ₹/g', '', '')}<div></div></div></div>
-    <div class="two">${inp('lrate', 'Labour / making ₹/g', '', '')}${inp('other', 'Other ₹ (hallmark, certificate…)', '', '')}</div>
+  h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15.5px">🏷️ Hallmark</div>${chipRow('dp-hm', [['yes', 'Yes — hallmarked'], ['no', 'No']], pv('hallmark', ''))}${inp('huid', 'HUID (if any)', pv('huid', ''), '', 'inputmode="text"')}</div>`;
+  h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15.5px">🪙 Gold settlement</div>${chipRow('dp-gm', [['fine', 'In fine gold'], ['money', 'In money (₹)']], pv('gm', ''))}
+    <div id="dp-fine-box" hidden><div class="two">${inp('touch', 'Fine % (touch) — ' + esc(s.purity || ''), P && P.touch ? P.touch : (TOUCH[s.purity] || ''), '58.5')}<div></div></div></div>
+    <div id="dp-money-box" hidden><div class="two">${inp('grate', 'Gold rate ₹/g', pv('grate', ''), '')}<div></div></div></div>
+    <div class="two">${inp('lrate', 'Labour / making ₹/g', pv('lrate', ''), '')}${inp('other', 'Other ₹ (hallmark, certificate…)', pv('other', ''), '')}</div>
     <div class="wbox" id="dp-sum"></div></div>`;
-  h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15.5px">🚚 Shipping</div>${chipRow('dp-mode', [['Hand delivery', 'Hand delivery'], ['Courier', 'Courier'], ['Collected by staff', 'Collected by staff'], ['Other', 'Other']], 'Hand delivery')}
-    <div class="fld"><label for="dp-ref">Courier / tracking no. / handed to</label><input class="in" id="dp-ref"></div>
-    <div class="fld"><label for="dp-note">Note</label>${textArea('dp-note', 'e.g. Screw back, rhodium plated', '')}</div>
+  h += `<div style="border-top:1px dashed var(--line2);padding-top:10px;margin-top:4px"><div class="lbl" style="font-size:15.5px">🚚 Shipping</div>${chipRow('dp-mode', [['Hand delivery', 'Hand delivery'], ['Courier', 'Courier'], ['Collected by staff', 'Collected by staff'], ['Other', 'Other']], pv('mode', 'Hand delivery'))}
+    <div class="fld"><label for="dp-ref">Courier / tracking no. / handed to</label><input class="in" id="dp-ref" value="${esc(pv('ref', ''))}"></div>
+    <div class="fld"><label for="dp-note">Note</label>${textArea('dp-note', 'e.g. Screw back, rhodium plated', pv('note', ''))}</div>
     <div class="lbl">📄 Photo of the dispatch slip + photos / videos of the finished piece</div><div id="dp-media"></div></div>`;
-  h += `<button class="btn gold big" data-act="dispatch-do">🚚 Dispatch — the current time will be recorded</button>`;
-  openSheet('🚚 Dispatch Slip — ' + o.no, h, {id, mode: 'Hand delivery', lines, dg, purity: s.purity, netManual: false});
+  h += edit ? `<button class="btn primary big" data-act="dispatch-do">💾 Save the corrected dispatch slip</button>` : `<button class="btn gold big" data-act="dispatch-do">🚚 Dispatch — the current time will be recorded</button>`;
+  openSheet((edit ? '✏️ Edit dispatch slip — ' : '🚚 Dispatch Slip — ') + o.no, h, {id, edit: !!edit, mode: pv('mode', 'Hand delivery'), lines, dg, purity: s.purity, netManual: P ? P.netManual : false});
   S.sheet.picker = makePicker('dp-media', id, {kinds: ['image', 'video'], stage: () => 'dispatched', imageLabel: 'Slip / Photo'});
   S.sheet.picker.render();
   dpUpdate();
@@ -1827,11 +1865,60 @@ async function doDispatch(){
   const bill = {orderNo: o.no, goldMode: v.mode, purity: o.spec && o.spec.purity || '', netWt: r3(v.net), touch: v.touch, fine: r3(v.fine), goldRate: v.grate, goldAmt: Math.round(v.goldAmt * 100) / 100,
     lines: v.lines.map(l => ({kind: l.kind, n: l.n, type: l.type, size: l.size || '', shape: l.shape || '', color: l.color || '', clarity: l.clarity || '', ct: l.ct, pcs: l.pcs, rate: l.rate, amt: l.amt})), labourRate: v.lrate, labour: Math.round(v.labour * 100) / 100, other: v.other,
     total: Math.round(v.total * 100) / 100, at: now, by: S.authUser.uid, byName: myName(), factoryId: o.factoryId || '', factoryName: factoryName(o.factoryId)};
+  if (S.sheet.edit) return saveSlipEdit(id, v, actual, items, bill, now);
   const ok = await batch([{op: 'update', path: 'orders/' + id, data: stamp(upd)}, {op: 'set', path: 'orders/' + id + '/factory/bill', data: bill}]);
   if (ok) {
     S.fbill[id] = bill;
     openSheet('🚚 Dispatch recorded', `<p>${esc(o.no)} · ${esc(fmtWhen(now))}</p><p class="small muted">Save the dispatch slip with your bill as a PDF on this phone. It carries the order number, so you can quote it on your invoice later. You can save it again at any time from the order page.</p><button class="btn primary big" data-act="fpdf" data-id="${esc(id)}">📄 Dispatch slip & bill — PDF</button>`, {id});
   }
+}
+/* the slip as readable lines (label → value), to show what a correction changed — weights, carats, certificates, never money */
+function slipFacts(d){
+  const a = d.actual || {}, f = {};
+  f['Gross weight'] = fmtG(a.grossWt); f['Net gold'] = fmtG(a.netWt);
+  (a.dias || []).forEach(x => {
+    const nm = diaName(x.n, x.type), ps = x.parts || [];
+    f[nm] = x.ct + ' ct / ' + x.pcs + ' pc' + (ps.length > 1 ? ' [' + ps.map(q => [q.size, q.shape, q.color, q.clarity].filter(Boolean).join(' ') + ' ' + q.ct + ' ct / ' + q.pcs + ' pc').join('; ') + ']'
+      : (ps[0] && [ps[0].size, ps[0].shape, ps[0].color, ps[0].clarity].some(Boolean) ? ' (' + [ps[0].size, ps[0].shape, ps[0].color, ps[0].clarity].filter(Boolean).join(' · ') + ')' : ''));
+    f[nm + ' — certified'] = x.cert === 'yes' ? 'Yes' + (x.certNo ? ' · ' + x.certNo : '') : 'No';
+  });
+  (a.gems || []).forEach(x => { f['Gemstone ' + x.n + ' · ' + x.type] = x.ct + ' ct / ' + x.pcs + ' pc'; });
+  f['Hallmark'] = a.hallmark === 'yes' ? 'Yes' + (a.huid ? ' · ' + a.huid : '') : 'No';
+  f['Shipping'] = [d.mode, d.ref].filter(Boolean).join(' · ');
+  f['Note'] = d.note || '';
+  return f;
+}
+function slipDiff(a, b){
+  const A = slipFacts(a), Bf = slipFacts(b);
+  return Array.from(new Set(Object.keys(A).concat(Object.keys(Bf)))).filter(k => (A[k] || '') !== (Bf[k] || '')).map(k => k + ': ' + (A[k] || '—') + ' → ' + (Bf[k] || '—'));
+}
+async function saveSlipEdit(id, v, actual, items, bill, now){
+  const o = getOrder(id);
+  if (!canEditSlip(o)) { closeSheet(); return toast('The store has already received this piece, so the dispatch slip can no longer be changed.', 'bad'); }
+  const old = o.dispatch || {};
+  const d = Object.assign({}, old, {mode: S.sheet.mode || '', ref: $('#dp-ref').value.trim(), note: $('#dp-note').value.trim(), grossWt: actual.grossWt, actual});
+  const ch = slipDiff(old, d);
+  const ob = S.fbill[id] || null;
+  const bk = b => b ? JSON.stringify([b.goldMode, b.netWt, b.touch, b.fine, b.goldRate, b.goldAmt, b.lines, b.labourRate, b.labour, b.other, b.total]) : '';
+  const billCh = bk(ob) !== bk(bill);
+  if (!ch.length && !billCh && !items.length) return toast('Nothing has been changed.');
+  const ops = [];
+  if (ch.length || items.length) {
+    Object.assign(d, {edited: now, editedBy: S.authUser.uid, editedByName: myName()});
+    const upd = {dispatch: d, log: {[logKey()]: logEntry('slip_edit', 'Dispatch slip corrected' + (ch.length ? ':\n' + ch.join('\n') : '') + (items.length ? '\n📎 ' + items.length + (items.length === 1 ? ' attachment added' : ' attachments added') : ''))}};
+    if (items.length) { upd.media = {}; items.forEach(m => { const x = Object.assign({}, m); delete x.id; upd.media[m.id] = x; }); }
+    ops.push({op: 'update', path: 'orders/' + id, data: stamp(upd)});
+  }
+  if (billCh) {
+    /* the factory bill is never in the order history (the store reads that); its own earlier totals stay with the bill */
+    bill.history = ((ob && ob.history) || []).concat(ob ? [{at: ob.at || 0, byName: ob.byName || '', total: ob.total || 0, fine: ob.fine || 0, goldMode: ob.goldMode || ''}] : []);
+    bill.firstAt = (ob && (ob.firstAt || ob.at)) || now;
+    ops.push({op: 'set', path: 'orders/' + id + '/factory/bill', data: bill});
+  }
+  const ok = await batch(ops);
+  if (!ok) return;
+  if (billCh) S.fbill[id] = bill;
+  openSheet('✏️ Dispatch slip corrected', `<p>${esc(o.no)} · dispatched ${esc(fmtWhen(old.at))}</p>${ch.length ? `<div class="wbox" style="margin:0 0 10px;white-space:pre-line;font-size:14px">${esc(ch.join('\n'))}</div>` : ''}${billCh ? '<p class="small">The factory bill has been updated.</p>' : ''}<p class="small muted">Save the slip as a PDF again so your copy matches the corrected one.</p><button class="btn primary big" data-act="fpdf" data-id="${esc(id)}">📄 Dispatch slip & bill — PDF</button>`, {id});
 }
 function sheetSchedule(id){
   const o = getOrder(id);
@@ -4524,6 +4611,7 @@ document.addEventListener('click', e => {
     case 'note-open': sheetNote(oid); break;
     case 'note-do': doNote(); break;
     case 'dispatch-open': sheetDispatch(oid); break;
+    case 'slip-edit': openSlipEdit(oid); break;
     case 'dispatch-do': doDispatch(); break;
     case 'recv': doReceived(); break;
     case 'deliv-open': sheetDelivered(oid); break;
